@@ -1,3 +1,6 @@
+// Скрыть консольное окно при запуске собранного exe под Windows
+#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+
 mod exact;
 mod expr;
 mod geom;
