@@ -1,5 +1,7 @@
-// Скрыть консольное окно при запуске собранного exe под Windows
-#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(not(debug_assertions), target_os = "windows"),
+    windows_subsystem = "windows"
+)]
 
 mod exact;
 mod expr;
@@ -224,97 +226,147 @@ impl App {
         }
     }
 
-    fn export_tex(&mut self) {
+    fn build_tex(&self, sc: &Scene, png_name: &str, rows: &[geom::Row]) -> String {
+        let mut tex = String::new();
+        tex.push_str("\\documentclass[12pt,a4paper]{article}\n");
+        tex.push_str("\\usepackage{fontspec}\n");
+        tex.push_str("\\setmainfont{Times New Roman}\n");
+        tex.push_str("\\usepackage[russian]{babel}\n");
+        tex.push_str("\\usepackage{amsmath,amssymb,amsfonts}\n");
+        tex.push_str("\\usepackage{geometry}\n");
+        tex.push_str("\\geometry{a4paper, margin=2cm}\n");
+        tex.push_str("\\usepackage{graphicx}\n");
+        tex.push_str("\\usepackage{xcolor}\n");
+        tex.push_str("\\usepackage{longtable}\n");
+        tex.push_str("\\begin{document}\n\n");
+
+        tex.push_str("\\begin{center}\\Large\\textbf{");
+        tex.push_str(&latex::to_tex(&sc.title));
+        tex.push_str("}\\end{center}\n\n");
+
+        if let Some(problem) = &sc.problem {
+            tex.push_str("\\section*{Условие}\n");
+            tex.push_str(&latex::to_tex(problem));
+            tex.push_str("\n\n");
+        }
+
+        if !png_name.is_empty() {
+            tex.push_str("\\begin{center}\n");
+            tex.push_str(&format!(
+                "\\includegraphics[width=0.8\\textwidth]{{{}}}\n",
+                png_name
+            ));
+            tex.push_str("\\end{center}\n\n");
+        }
+
+        if let Some(proof) = &sc.proof {
+            tex.push_str("\\section*{Решение}\n");
+            tex.push_str(&convert_proof_to_latex(proof));
+            tex.push_str("\n\n");
+        }
+
+        if !rows.is_empty() {
+            tex.push_str("\\section*{Вычисления}\n\\begin{itemize}\n");
+            for r in rows {
+                let nm = if r.answer {
+                    format!("\\textbf{{{}}}", r.name)
+                } else {
+                    r.name.clone()
+                };
+                tex.push_str(&format!("  \\item {}: {}  ({})\n", nm, r.exact, r.approx));
+            }
+            tex.push_str("\\end{itemize}\n\n");
+        }
+
+        tex.push_str("\\end{document}\n");
+        tex
+    }
+
+    fn export_tex(&mut self, rows: &[geom::Row]) {
         let sc = match &self.scene {
-            Some(s) => s,
+            Some(s) => s.clone(),
             None => {
-                self.msg = Some("Нет открытой сцены".into());
+                self.msg = Some("Нет сцены".into());
                 return;
             }
         };
-
         if let Some(path) = rfd::FileDialog::new()
             .set_file_name("solution.tex")
             .add_filter("LaTeX", &["tex"])
             .save_file()
         {
-            // Экспортируем PNG рядом с .tex
             let png_path = path.with_extension("png");
             let s = paint::svg(&self.prims, self.canvas.0, self.canvas.1);
             let _ = paint::png(&s, &png_path, 2);
-
-            let mut tex = String::new();
-
-            // Заголовок документа
-            tex.push_str("\\documentclass[12pt,a4paper]{article}\n");
-            tex.push_str("\\usepackage[utf8]{inputenc}\n");
-            tex.push_str("\\usepackage[T2A]{fontenc}\n");
-            tex.push_str("\\usepackage[russian]{babel}\n");
-            tex.push_str("\\usepackage{amsmath,amssymb,amsfonts}\n");
-            tex.push_str("\\usepackage{geometry}\n");
-            tex.push_str("\\geometry{a4paper, margin=2cm}\n");
-            tex.push_str("\\usepackage{graphicx}\n");
-            tex.push_str("\\usepackage{xcolor}\n");
-            tex.push_str("\\usepackage{hyperref}\n");
-            tex.push_str("\\hypersetup{colorlinks=true, linkcolor=blue}\n\n");
-
-            tex.push_str("\\begin{document}\n\n");
-
-            // Заголовок
-            tex.push_str("\\begin{center}\n");
-            tex.push_str(&format!(
-                "\\Large\\textbf{{{}}}\n",
-                latex::to_unicode(&sc.title)
-            ));
-            tex.push_str("\\end{center}\n\n");
-
-            // Условие
-            if let Some(problem) = &sc.problem {
-                tex.push_str("\\section*{Условие}\n");
-                tex.push_str(&latex::to_unicode(problem));
-                tex.push_str("\n\n");
-            }
-
-            // Чертёж
-            if let Some(fname) = png_path.file_name() {
-                tex.push_str("\\begin{center}\n");
-                tex.push_str(&format!(
-                    "\\includegraphics[width=0.8\\textwidth]{{{}}}\n",
-                    fname.to_string_lossy()
-                ));
-                tex.push_str("\\end{center}\n\n");
-            }
-
-            // Решение
-            if let Some(proof) = &sc.proof {
-                tex.push_str("\\section*{Решение}\n");
-                tex.push_str(&convert_proof_to_latex(proof));
-                tex.push_str("\n\n");
-            }
-
-            // Вычисления
-            if !sc.calcs.is_empty() {
-                tex.push_str("\\section*{Вычисления}\n");
-                tex.push_str("\\begin{itemize}\n");
-                for calc in &sc.calcs {
-                    let name = latex::to_unicode(&calc.name);
-                    let expr = &calc.expr; // это уже LaTeX-выражение из JSON
-                    let marker = if calc.answer { "\\textbf{" } else { "" };
-                    let marker_end = if calc.answer { "}" } else { "" };
-                    tex.push_str(&format!(
-                        "  \\item {marker}{name}: ${expr}$ {marker_end}\n"
-                    ));
-                }
-                tex.push_str("\\end{itemize}\n\n");
-            }
-
-            tex.push_str("\\end{document}\n");
-
+            let tex = self.build_tex(&sc, &png_path.file_name().unwrap().to_string_lossy(), rows);
             self.msg = Some(match std::fs::write(&path, &tex) {
                 Ok(_) => format!("TeX: {}", path.display()),
-                Err(e) => format!("Ошибка записи: {e}"),
+                Err(e) => format!("Ошибка: {e}"),
             });
         }
+    }
+
+    fn export_pdf(&mut self, rows: &[geom::Row]) {
+        let sc = match &self.scene {
+            Some(s) => s.clone(),
+            None => {
+                self.msg = Some("Нет сцены".into());
+                return;
+            }
+        };
+        let Some(pdf_path) = rfd::FileDialog::new()
+            .set_file_name("solution.pdf")
+            .add_filter("PDF", &["pdf"])
+            .save_file()
+        else {
+            return;
+        };
+
+        let tex_path = pdf_path.with_extension("tex");
+        let png_path = pdf_path.with_extension("png");
+        let s = paint::svg(&self.prims, self.canvas.0, self.canvas.1);
+        let _ = paint::png(&s, &png_path, 2);
+        let tex = self.build_tex(&sc, &png_path.file_name().unwrap().to_string_lossy(), rows);
+        if let Err(e) = std::fs::write(&tex_path, &tex) {
+            self.msg = Some(format!("Ошибка записи .tex: {e}"));
+            return;
+        }
+
+        let dir = tex_path.parent().unwrap_or(std::path::Path::new("."));
+        let stem = tex_path.file_stem().unwrap().to_string_lossy().to_string();
+        let out = dir.join(format!("{stem}.pdf"));
+
+        let mut last_err = String::new();
+        for exe in ["xelatex", "lualatex", "tectonic"] {
+            let mut cmd = std::process::Command::new(exe);
+            cmd.current_dir(dir);
+            if exe != "tectonic" {
+                cmd.args(["-interaction=nonstopmode", "-halt-on-error", "-no-pdf"]);
+                cmd.arg("-output-directory").arg(dir);
+            }
+            cmd.arg(&tex_path);
+            match cmd.output() {
+                Ok(o) if o.status.success() && out.exists() => {
+                    if out != pdf_path {
+                        let _ = std::fs::rename(&out, &pdf_path);
+                    }
+                    self.msg = Some(format!("PDF: {}", pdf_path.display()));
+                    return;
+                }
+                Ok(o) => {
+                    last_err = String::from_utf8_lossy(&o.stderr)
+                        .lines()
+                        .last()
+                        .unwrap_or("")
+                        .to_string()
+                }
+                Err(_) => last_err = format!("{exe} не найден в PATH"),
+            }
+        }
+        self.msg = Some(format!(
+            "PDF не собран ({}.tex сохранён): {}",
+            stem, last_err
+        ));
     }
 
     fn reading_view(&self, ctx: &egui::Context, sc: &Scene, rows: &[geom::Row]) {
@@ -401,13 +453,29 @@ impl App {
                                                 ));
                                             }
                                             latex::Block::Math(m) => {
-                                                ui.add_space(2.0);
+                                                ui.add_space(3.0);
+                                                let b = mathtex::layout_math(ctx, &m, 17.0);
                                                 ui.vertical_centered(|ui| {
-                                                    ui.label(latex::rich_job(
-                                                        &m, 16.0, math, math, &bold_fam,
-                                                    ));
+                                                    let (r, _) = ui.allocate_exact_size(
+                                                        egui::vec2(
+                                                            b.w.min(col - 8.0),
+                                                            b.a + b.d + 8.0,
+                                                        ),
+                                                        egui::Sense::hover(),
+                                                    );
+                                                    let base = egui::Pos2::new(
+                                                        r.left(),
+                                                        r.top() + 4.0 + b.a,
+                                                    );
+                                                    mathtex::paint_box(
+                                                        ui.painter(),
+                                                        ctx,
+                                                        base,
+                                                        &b,
+                                                        math,
+                                                    );
                                                 });
-                                                ui.add_space(2.0);
+                                                ui.add_space(3.0);
                                             }
                                             latex::Block::Para(p) => {
                                                 ui.label(latex::rich_job(
@@ -536,20 +604,18 @@ impl App {
 
 fn convert_proof_to_latex(proof: &str) -> String {
     let mut result = String::new();
-    let mut in_bold = false;
-
     for block in latex::blocks(proof) {
         match block {
             latex::Block::Gap => {
                 result.push_str("\n\n");
             }
             latex::Block::Heading(h) => {
-                result.push_str(&format!("\\subsection*{{{}}}\n\n", latex::to_unicode(&h)));
+                result.push_str(&format!("\\subsection*{{{}}}\n\n", latex::to_tex(&h)));
             }
             latex::Block::Para(p) => {
-                let text = latex::to_unicode(&p);
-                // Заменяем **жирный** на \textbf{жирный}
+                let text = latex::to_tex(&p);
                 let mut out = String::new();
+                let mut in_bold = false;
                 let mut chars = text.chars().peekable();
                 while let Some(c) = chars.next() {
                     if c == '*' {
@@ -571,7 +637,6 @@ fn convert_proof_to_latex(proof: &str) -> String {
                 }
                 if in_bold {
                     out.push('}');
-                    in_bold = false;
                 }
                 result.push_str(&out);
                 result.push_str("\n\n");
@@ -587,14 +652,14 @@ fn convert_proof_to_latex(proof: &str) -> String {
                 }
                 result.push_str("}\n\\hline\n");
                 for row in &rows {
-                    result.push_str(&row.join(" & "));
+                    let cells: Vec<String> = row.iter().map(|c| latex::to_tex(c)).collect();
+                    result.push_str(&cells.join(" & "));
                     result.push_str(" \\\\\n\\hline\n");
                 }
                 result.push_str("\\end{tabular}\n\n");
             }
         }
     }
-
     result
 }
 
@@ -782,7 +847,10 @@ impl eframe::App for App {
                     self.export_png();
                 }
                 if ui.button("TeX").clicked() {
-                    self.export_tex();
+                    self.export_tex(&rows);
+                }
+                if ui.button("PDF").clicked() {
+                    self.export_pdf(&rows);
                 }
                 if ui.button("⟲ вид").clicked() {
                     self.reset_view();

@@ -1,6 +1,4 @@
-//! LaTeX → Unicode + разбор proof на блоки (заголовки, display-формулы, таблицы)
-//! + построение LayoutJob с жирным/курсивом/цветом формул «как в чате».
-
+//! LaTeX → Unicode + разбор proof на блоки + rich_job + to_tex для экспорта.
 use egui::text::{FontFamily, LayoutJob, TextFormat};
 use egui::Color32;
 
@@ -63,7 +61,6 @@ fn skip_ws(ch: &[char], i: &mut usize) {
     }
 }
 
-/// Читает {группу}, \команду или один символ; содержимое уже конвертировано.
 fn read_group(ch: &[char], i: &mut usize) -> String {
     skip_ws(ch, i);
     if *i >= ch.len() {
@@ -196,7 +193,6 @@ fn needs_parens(s: &str) -> bool {
             .any(|c| matches!(c, '+' | '-' | '=' | '/' | '<' | '>'))
 }
 
-/// Надстрочные: только надёжные глифы (цифры и немного букв).
 fn sup_map(c: char) -> Option<char> {
     Some(match c {
         '0' => '⁰',
@@ -219,8 +215,6 @@ fn sup_map(c: char) -> Option<char> {
         _ => return None,
     })
 }
-/// Подстрочные: ТОЛЬКО цифры и скобки — буквенные (ₖ, ₙ…) есть далеко не
-/// в каждом шрифте и превращались в квадратики. Буквы уходят в "_k".
 fn sub_map(c: char) -> Option<char> {
     Some(match c {
         '0' => '₀',
@@ -264,7 +258,6 @@ fn lift(s: &str, f: fn(char) -> Option<char>, prefix: char) -> String {
 
 fn sym(cmd: &str) -> Option<&'static str> {
     Some(match cmd {
-        // греческие
         "alpha" => "α",
         "beta" => "β",
         "gamma" => "γ",
@@ -302,7 +295,6 @@ fn sym(cmd: &str) -> Option<&'static str> {
         "Phi" => "Φ",
         "Psi" => "Ψ",
         "Omega" => "Ω",
-        // геометрия
         "angle" => "∠",
         "measuredangle" => "∡",
         "triangle" => "△",
@@ -313,7 +305,6 @@ fn sym(cmd: &str) -> Option<&'static str> {
         "circ" => "∘",
         "degree" => "°",
         "prime" => "′",
-        // операции
         "cdot" => "·",
         "times" => "×",
         "div" => "÷",
@@ -330,7 +321,6 @@ fn sym(cmd: &str) -> Option<&'static str> {
         "setminus" => "∖",
         "wedge" => "∧",
         "vee" => "∨",
-        // отношения
         "le" => "≤",
         "leq" => "≤",
         "ge" => "≥",
@@ -345,7 +335,6 @@ fn sym(cmd: &str) -> Option<&'static str> {
         "propto" => "∝",
         "ll" => "≪",
         "gg" => "≫",
-        // стрелки
         "to" => "→",
         "rightarrow" => "→",
         "gets" => "←",
@@ -362,7 +351,6 @@ fn sym(cmd: &str) -> Option<&'static str> {
         "mapsto" => "↦",
         "uparrow" => "↑",
         "downarrow" => "↓",
-        // множества и логика
         "in" => "∈",
         "notin" => "∉",
         "ni" => "∋",
@@ -379,14 +367,12 @@ fn sym(cmd: &str) -> Option<&'static str> {
         "exists" => "∃",
         "neg" => "¬",
         "lnot" => "¬",
-        // крупные операторы
         "sum" => "∑",
         "prod" => "∏",
         "int" => "∫",
         "oint" => "∮",
         "bigcup" => "⋃",
         "bigcap" => "⋂",
-        // прочее
         "partial" => "∂",
         "nabla" => "∇",
         "ell" => "ℓ",
@@ -404,7 +390,7 @@ fn sym(cmd: &str) -> Option<&'static str> {
     })
 }
 
-/* ================= блоки proof для «чатоподобного» рендера ================= */
+/* ================= блоки proof ================= */
 
 pub enum Block {
     Heading(String),
@@ -444,10 +430,8 @@ pub fn blocks(src: &str) -> Vec<Block> {
             out.push(Block::Math(inner.trim().to_string()));
             continue;
         }
-        // Заголовки: **текст**
         if t.len() >= 4 && t.starts_with("**") && t.ends_with("**") {
             let inner = &t[2..t.len() - 2];
-            // Просто проверяем, что внутри нет других ** (иначе это не заголовок, а жирный текст в середине строки)
             if !inner.contains("**") {
                 out.push(Block::Heading(inner.to_string()));
                 continue;
@@ -461,12 +445,11 @@ pub fn blocks(src: &str) -> Vec<Block> {
     out
 }
 
-/// Инлайн-рендер: **жирный**, *курсив*, $формула$; остальное — LaTeX→Unicode.
 pub fn rich_job(
     s: &str,
     size: f32,
     color: Color32,
-    _math_color: Color32, // больше не используется
+    math_color: Color32,
     bold_fam: &FontFamily,
 ) -> LayoutJob {
     let mk = |bold: bool, ital: bool, col: Color32| TextFormat {
@@ -496,7 +479,14 @@ pub fn rich_job(
             rest = &rest[1..];
             continue;
         }
-        // Убрали обработку $ — все формулы теперь либо $$...$$ (display), либо Unicode-текст
+        if rest.starts_with('$') {
+            if let Some(end) = rest[1..].find('$') {
+                let m = &rest[1..1 + end];
+                job.append(&to_unicode(m), 0.0, mk(bold, ital, math_color));
+                rest = &rest[2 + end..];
+                continue;
+            }
+        }
         let cut = rest
             .char_indices()
             .find(|(_, c)| *c == '*' || *c == '$')
@@ -511,4 +501,329 @@ pub fn rich_job(
         rest = &rest[cut..];
     }
     job
+}
+
+/* ================= LaTeX → LaTeX-safe (для экспорта в .tex) ================= */
+
+const TEXT_CMDS: &[&str] = &[
+    "text",
+    "mbox",
+    "mathrm",
+    "mathbf",
+    "textbf",
+    "textit",
+    "operatorname",
+];
+const FRAC_SQRT: &[&str] = &["frac", "dfrac", "tfrac", "sqrt"];
+const MATH_SINGLE: &[&str] = &[
+    "perp",
+    "parallel",
+    "angle",
+    "triangle",
+    "alpha",
+    "beta",
+    "gamma",
+    "delta",
+    "epsilon",
+    "varepsilon",
+    "zeta",
+    "eta",
+    "theta",
+    "vartheta",
+    "iota",
+    "kappa",
+    "lambda",
+    "mu",
+    "nu",
+    "xi",
+    "pi",
+    "rho",
+    "sigma",
+    "tau",
+    "upsilon",
+    "phi",
+    "varphi",
+    "chi",
+    "psi",
+    "omega",
+    "Gamma",
+    "Delta",
+    "Theta",
+    "Lambda",
+    "Xi",
+    "Pi",
+    "Sigma",
+    "Upsilon",
+    "Phi",
+    "Psi",
+    "Omega",
+    "cdot",
+    "times",
+    "div",
+    "pm",
+    "mp",
+    "le",
+    "leq",
+    "ge",
+    "geq",
+    "ne",
+    "neq",
+    "approx",
+    "equiv",
+    "sim",
+    "simeq",
+    "cong",
+    "in",
+    "notin",
+    "ni",
+    "subset",
+    "supset",
+    "subseteq",
+    "supseteq",
+    "cup",
+    "cap",
+    "to",
+    "rightarrow",
+    "gets",
+    "leftarrow",
+    "leftrightarrow",
+    "Rightarrow",
+    "Leftarrow",
+    "Leftrightarrow",
+    "mapsto",
+    "uparrow",
+    "downarrow",
+    "infty",
+    "partial",
+    "nabla",
+    "ell",
+    "hbar",
+    "Re",
+    "Im",
+    "dots",
+    "ldots",
+    "cdots",
+    "vdots",
+    "sum",
+    "prod",
+    "int",
+    "oint",
+    "bigcup",
+    "bigcap",
+    "forall",
+    "exists",
+    "neg",
+    "lnot",
+    "wedge",
+    "vee",
+    "setminus",
+    "ast",
+    "star",
+    "oplus",
+    "ominus",
+    "otimes",
+    "oslash",
+    "odot",
+    "bullet",
+    "propto",
+    "ll",
+    "gg",
+    "prime",
+    "circ",
+    "square",
+    "bigcirc",
+    "measuredangle",
+    "mid",
+    "langle",
+    "rangle",
+];
+
+pub fn to_tex(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while !rest.is_empty() {
+        if let Some(end) = rest.find("$$") {
+            if let Some(end2) = rest[end + 2..].find("$$") {
+                let end = end + 2 + end2 + 2;
+                out.push_str(&rest[..end]);
+                rest = &rest[end..];
+                continue;
+            }
+        }
+        if rest.starts_with('$') {
+            if let Some(end) = rest[1..].find('$') {
+                let end = end + 2;
+                out.push_str(&rest[..end]);
+                rest = &rest[end..];
+                continue;
+            }
+        }
+        let cut = rest.find('$').unwrap_or(rest.len());
+        out.push_str(&tex_free(&rest[..cut]));
+        rest = &rest[cut..];
+    }
+    out
+}
+
+fn tex_free(s: &str) -> String {
+    let mut out = String::new();
+    let ch: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < ch.len() {
+        let c = ch[i];
+        if c == '\\' {
+            let st = i + 1;
+            let mut e = st;
+            while e < ch.len() && ch[e].is_ascii_alphabetic() {
+                e += 1;
+            }
+            let cmd: String = ch[st..e].iter().collect();
+            i = e;
+            if cmd.is_empty() {
+                out.push('\\');
+                continue;
+            }
+            if TEXT_CMDS.contains(&cmd.as_str()) {
+                out.push('\\');
+                out.push_str(&cmd);
+                if i < ch.len() && ch[i] == '{' {
+                    let (grp, ni) = read_brace(&ch, i);
+                    out.push_str(&grp);
+                    i = ni;
+                }
+            } else if FRAC_SQRT.contains(&cmd.as_str()) {
+                let mut inner = format!("\\{}", cmd);
+                while i < ch.len() && ch[i] == '{' {
+                    let (grp, ni) = read_brace(&ch, i);
+                    inner.push_str(&grp);
+                    i = ni;
+                }
+                out.push('$');
+                out.push_str(&inner);
+                out.push('$');
+            } else if MATH_SINGLE.contains(&cmd.as_str()) {
+                out.push_str("$\\");
+                out.push_str(&cmd);
+                out.push('$');
+            } else {
+                out.push('\\');
+                out.push_str(&cmd);
+            }
+            continue;
+        }
+        if let Some(cmd) = umap(c) {
+            out.push_str("$\\");
+            out.push_str(cmd);
+            out.push('$');
+            i += 1;
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+fn read_brace(ch: &[char], mut i: usize) -> (String, usize) {
+    let mut depth = 0;
+    let mut s = String::new();
+    while i < ch.len() {
+        let c = ch[i];
+        s.push(c);
+        if c == '{' {
+            depth += 1;
+        } else if c == '}' {
+            depth -= 1;
+            if depth == 0 {
+                i += 1;
+                break;
+            }
+        }
+        i += 1;
+    }
+    (s, i)
+}
+
+fn umap(c: char) -> Option<&'static str> {
+    Some(match c {
+        '⊥' => "perp",
+        '∥' => "parallel",
+        '∠' => "angle",
+        '△' => "triangle",
+        'α' => "alpha",
+        'β' => "beta",
+        'γ' => "gamma",
+        'δ' => "delta",
+        'θ' => "theta",
+        'λ' => "lambda",
+        'μ' => "mu",
+        'ν' => "nu",
+        'π' => "pi",
+        'ρ' => "rho",
+        'σ' => "sigma",
+        'φ' => "phi",
+        'ω' => "omega",
+        'Γ' => "Gamma",
+        'Δ' => "Delta",
+        'Θ' => "Theta",
+        'Λ' => "Lambda",
+        'Π' => "Pi",
+        'Σ' => "Sigma",
+        'Φ' => "Phi",
+        'Ψ' => "Psi",
+        'Ω' => "Omega",
+        '·' => "cdot",
+        '×' => "times",
+        '÷' => "div",
+        '±' => "pm",
+        '−' => "-",
+        '≤' => "leq",
+        '≥' => "geq",
+        '≠' => "neq",
+        '≈' => "approx",
+        '≡' => "equiv",
+        '∼' => "sim",
+        '≅' => "cong",
+        '∈' => "in",
+        '∉' => "notin",
+        '⊂' => "subset",
+        '⊃' => "supset",
+        '⊆' => "subseteq",
+        '⊇' => "supseteq",
+        '∪' => "cup",
+        '∩' => "cap",
+        '→' => "to",
+        '⇒' => "Rightarrow",
+        '←' => "gets",
+        '↔' => "leftrightarrow",
+        '⇔' => "Leftrightarrow",
+        '↦' => "mapsto",
+        '∞' => "infty",
+        '∂' => "partial",
+        '∇' => "nabla",
+        'ℓ' => "ell",
+        '∑' => "sum",
+        '∏' => "prod",
+        '∫' => "int",
+        '∀' => "forall",
+        '∃' => "exists",
+        '¬' => "neg",
+        '∧' => "wedge",
+        '∨' => "vee",
+        '∖' => "setminus",
+        '∗' => "ast",
+        '⊕' => "oplus",
+        '⊗' => "otimes",
+        '•' => "bullet",
+        '∝' => "propto",
+        '≪' => "ll",
+        '≫' => "gg",
+        '′' => "prime",
+        '∘' => "circ",
+        '□' => "square",
+        '○' => "bigcirc",
+        '⋯' => "cdots",
+        '…' => "dots",
+        _ => return None,
+    })
 }
