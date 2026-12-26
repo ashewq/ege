@@ -18,16 +18,20 @@ jobs:
         include:
           - os: macos-14          # arm64
             target: aarch64-apple-darwin
-            artifact: ${{ env.BIN }}-macos-arm64
-          - os: macos-13          # x86_64 (на 2026 ещё доступен)
+            bin_ext: ""
+            archive: tar.gz
+          - os: macos-13          # x86_64
             target: x86_64-apple-darwin
-            artifact: ${{ env.BIN }}-macos-x86_64
+            bin_ext: ""
+            archive: tar.gz
           - os: windows-latest    # MSVC — системные libs не нужны
             target: x86_64-pc-windows-msvc
-            artifact: ${{ env.BIN }}-windows-x86_64
-          - os: ubuntu-22.04      # Linux + GUI-зависимости для winit/xfce
+            bin_ext: ".exe"
+            archive: zip
+          - os: ubuntu-22.04      # Linux + GUI-зависимости для winit
             target: x86_64-unknown-linux-gnu
-            artifact: ${{ env.BIN }}-linux-x86_64
+            bin_ext: ""
+            archive: tar.gz
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -55,38 +59,37 @@ jobs:
         if: matrix.os != 'windows-latest'
         run: |
           mkdir out
-          cp target/${{ matrix.target }}/release/${{ env.BIN }} out/
+          cp target/${{ matrix.target }}/release/${BIN}${{ matrix.bin_ext }} out/
           cp -r scenes out/
-          cd out && tar czf ../${{ matrix.artifact }}.tar.gz .
+          cd out && tar czf ../${BIN}-${{ matrix.target }}.tar.gz .
 
       - name: Package (windows)
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
           New-Item -ItemType Directory out | Out-Null
-          Copy-Item target/${{ matrix.target }}/release/${{ env.BIN }}.exe out/
+          Copy-Item target/${{ matrix.target }}/release/${env:BIN}.exe out/
           Copy-Item -Recurse scenes out/
-          Compress-Archive -Path out/* -DestinationPath ${{ matrix.artifact }}.zip
+          Compress-Archive -Path out/* -DestinationPath "${env:BIN}-${{ matrix.target }}.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
+          name: ${{ env.BIN }}-${{ matrix.target }}
           path: |
-            ${{ matrix.artifact }}.tar.gz
-            ${{ matrix.artifact }}.zip
+            ${{ env.BIN }}-${{ matrix.target }}.tar.gz
+            ${{ env.BIN }}-${{ matrix.target }}.zip
           if-no-files-found: ignore
 
-  # ---------- кросс-компиляция Windows GNU с Linux (минимальный exe без vcruntime) ----------
+  # ---------- кросс-компиляция Windows GNU с Linux (exe без vcruntime) ----------
   cross-windows-gnu:
     runs-on: ubuntu-22.04
-    needs: []
     steps:
       - uses: actions/checkout@v4
 
       - name: Install mingw-w64
         run: |
           sudo apt-get update
-          sudo apt-get install -y mingw-w64 libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+          sudo apt-get install -y mingw-w64
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -96,7 +99,7 @@ jobs:
       - name: Linker config
         run: |
           mkdir -p .cargo
-          cat > .cargo/config.toml <<'EOF'
+          cat >> .cargo/config.toml <<'EOF'
           [target.x86_64-pc-windows-gnu]
           linker = "x86_64-w64-mingw32-gcc"
           EOF
@@ -110,14 +113,14 @@ jobs:
       - name: Package
         run: |
           mkdir out
-          cp target/x86_64-pc-windows-gnu/release/${{ env.BIN }}.exe out/
+          cp target/x86_64-pc-windows-gnu/release/${BIN}.exe out/
           cp -r scenes out/
-          cd out && zip -r ../ege-windows-gnu-x86_64.zip .
+          cd out && zip -r ../ege-x86_64-pc-windows-gnu.zip .
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ege-windows-gnu-x86_64
-          path: ege-windows-gnu-x86_64.zip
+          name: ege-x86_64-pc-windows-gnu
+          path: ege-x86_64-pc-windows-gnu.zip
 
   # ---------- сборка релиза по тегу ----------
   release:
@@ -127,7 +130,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifacts@v4
+      - uses: actions/download-artifact@v4
         with:
           pattern: "ege-*"
           merge-multiple: true
