@@ -1,0 +1,79 @@
+{
+  "version": 1, "mode": "2d", "title": "№17 · Касательные и подобие",
+  "problem": "Сторона $BC$ выпуклого четырёхугольника $ABCD$ касается окружности, описанной около треугольника $ABD$. Сторона $AD$ касается окружности, описанной около треугольника $BCD$.\nа) Докажите, что треугольники $ABD$ и $BDC$ подобны.\nб) Найдите длину диагонали $BD$ четырёхугольника $ABCD$, если $AB = 10$, $CD = 8{,}1$.",
+  "params": [
+    {"id": "AB", "min": 1, "max": 20, "step": 0.1, "default": 10},
+    {"id": "CD", "min": 1, "max": 20, "step": 0.1, "default": 8.1},
+    {"id": "beta", "name": "β = ∠ABD, °", "min": 15, "max": 165, "step": 1, "default": 60}
+  ],
+  "vars": [
+    {"id": "BD", "expr": "sqrt(AB*CD)"},
+    {"id": "AD2", "expr": "AB*AB + BD*BD - 2*AB*BD*cosd(beta)"},
+    {"id": "alpha", "expr": "acos((AB*AB + AD2 - BD*BD)/(2*AB*sqrt(AD2)))*180/pi"},
+    {"id": "delta", "expr": "180 - beta - alpha"},
+    {"id": "aR", "expr": "round(alpha)"},
+    {"id": "dR", "expr": "round(delta)"}
+  ],
+  "points": [
+    {"id": "B", "at": ["0", "0"]},
+    {"id": "D", "at": ["BD", "0"]},
+    {"id": "A", "at": ["AB*cosd(beta)", "AB*sind(beta)"]},
+    {"id": "C", "at": ["BD - BD*BD*A.x/(AB*AB)", "-BD*BD*A.y/(AB*AB)"]},
+    {"id": "O1", "at": "circumcenter(A,B,D)"},
+    {"id": "O2", "at": "circumcenter(B,C,D)"}
+  ],
+  "layers": [
+    {"id": "quad", "name": "Стороны и BD"},
+    {"id": "w1", "name": "Окружность ω1 (ABD)"},
+    {"id": "w2", "name": "Окружность ω2 (BCD)"},
+    {"id": "ang", "name": "Равные углы α, β, δ"},
+    {"id": "rad", "name": "Радиусы ⊥ касательным", "on": false},
+    {"id": "dims", "name": "Размеры"},
+    {"id": "labels", "name": "Метки"},
+    {"id": "sim", "name": "Подобные треугольники", "on": false}
+  ],
+  "elements": [
+    {"type": "polygon", "pts": ["A","B","D"], "layer": "sim", "fill": "amber:0.10", "hl": ["sim1"]},
+    {"type": "polygon", "pts": ["B","D","C"], "layer": "sim", "fill": "violet:0.10", "hl": ["sim2"]},
+    {"type": "circle_through", "pts": ["A","B","D"], "layer": "w1", "color": "cyan", "hl": ["w1"]},
+    {"type": "circle_through", "pts": ["B","C","D"], "layer": "w2", "color": "teal", "hl": ["w2"]},
+    {"type": "segment", "pts": ["A","B"], "layer": "quad", "color": "cyan", "width": 2.4, "hl": ["AB"]},
+    {"type": "segment", "pts": ["C","D"], "layer": "quad", "color": "cyan", "width": 2.4, "hl": ["CD"]},
+    {"type": "segment", "pts": ["B","C"], "layer": "quad", "color": "red", "width": 2.4, "hl": ["BC","tan1"]},
+    {"type": "segment", "pts": ["A","D"], "layer": "quad", "color": "red", "width": 2.4, "hl": ["AD","tan2"]},
+    {"type": "segment", "pts": ["B","D"], "layer": "quad", "color": "amber", "width": 2.0, "hl": ["BD"]},
+    {"type": "segment", "pts": ["O1","B"], "layer": "rad", "color": "amber", "width": 1.5, "hl": ["rad1"]},
+    {"type": "segment", "pts": ["O2","D"], "layer": "rad", "color": "violet", "width": 1.5, "hl": ["rad2"]},
+    {"type": "right_angle", "vertex": "B", "p1": "O1", "p2": "C", "layer": "rad", "color": "amber", "hl": ["rad1"]},
+    {"type": "right_angle", "vertex": "D", "p1": "O2", "p2": "A", "layer": "rad", "color": "violet", "hl": ["rad2"]},
+    {"type": "point", "p": "O1", "label": "O1", "layer": "rad", "color": "amber", "r": 2.5, "hl": ["rad1","w1"]},
+    {"type": "point", "p": "O2", "label": "O2", "layer": "rad", "color": "violet", "r": 2.5, "hl": ["rad2","w2"]},
+    {"type": "angle", "vertex": "A", "from": "B", "to": "D", "label": "α = {aR}°", "layer": "ang", "color": "amber", "hl": ["angA","tan1"]},
+    {"type": "angle", "vertex": "B", "from": "D", "to": "C", "label": "α = {aR}°", "layer": "ang", "color": "amber", "r": 34, "hl": ["angB1","tan1"]},
+    {"type": "angle", "vertex": "D", "from": "A", "to": "B", "label": "δ = {dR}°", "layer": "ang", "color": "violet", "hl": ["angD1","tan2"]},
+    {"type": "angle", "vertex": "C", "from": "B", "to": "D", "label": "δ = {dR}°", "layer": "ang", "color": "violet", "hl": ["angC","tan2"]},
+    {"type": "angle", "vertex": "B", "from": "A", "to": "D", "label": "β = {beta}°", "layer": "ang", "color": "cyan", "double": true, "r": 48, "hl": ["angB2"]},
+    {"type": "angle", "vertex": "D", "from": "B", "to": "C", "label": "β = {beta}°", "layer": "ang", "color": "cyan", "double": true, "r": 48, "hl": ["angD2"]},
+    {"type": "dim", "p1": "A", "p2": "B", "label": "AB = {AB}", "layer": "dims", "color": "cyan", "hl": ["AB"]},
+    {"type": "dim", "p1": "C", "p2": "D", "label": "CD = {CD}", "layer": "dims", "color": "cyan", "hl": ["CD"]},
+    {"type": "dim", "p1": "B", "p2": "D", "label": "BD = {BD}", "layer": "dims", "color": "amber", "offset": 18, "hl": ["BD"]},
+    {"type": "point", "p": "A", "label": "A", "layer": "labels"},
+    {"type": "point", "p": "B", "label": "B", "layer": "labels", "hl": ["tan1"]},
+    {"type": "point", "p": "C", "label": "C", "layer": "labels"},
+    {"type": "point", "p": "D", "label": "D", "layer": "labels", "hl": ["tan2"]}
+  ],
+  "calcs": [
+    {"name": "$BD^2 = AB \\cdot CD$", "expr": "AB*CD", "hl": ["AB","CD","BD"]},
+    {"name": "$BD = \\sqrt{AB \\cdot CD}$", "expr": "sqrt(AB*CD)", "answer": true, "hl": ["BD"]},
+    {"name": "$k = \\frac{AB}{BD} = \\frac{BD}{CD}$", "expr": "AB/sqrt(AB*CD)", "hl": ["AB","BD","CD","sim1","sim2"]},
+    {"name": "$\\angle DBC = \\angle BAD = \\alpha$ (касат. $BC$)", "expr": "alpha", "exact": false, "unit": "°", "hl": ["tan1","angA","angB1","w1"]},
+    {"name": "$\\angle BDA = \\angle BCD = \\delta$ (касат. $AD$)", "expr": "delta", "exact": false, "unit": "°", "hl": ["tan2","angD1","angC","w2"]},
+    {"name": "$\\angle ABD = \\angle BDC = \\beta$", "expr": "beta", "unit": "°", "hl": ["angB2","angD2"]},
+    {"name": "$AD$", "expr": "sqrt(AD2)", "hl": ["AD"]},
+    {"name": "$BC = AD \\cdot \\frac{BD}{AB}$", "expr": "sqrt(AD2)*BD/AB", "hl": ["BC"]},
+    {"name": "$R_1 = \\frac{BD}{2\\sin\\alpha}$", "expr": "BD/(2*sind(alpha))", "exact": false, "hl": ["w1","rad1"]},
+    {"name": "$R_2 = \\frac{BD}{2\\sin\\delta}$", "expr": "BD/(2*sind(delta))", "exact": false, "hl": ["w2","rad2"]},
+    {"name": "Площадь $ABCD$", "expr": "0.5*AB*BD*sind(beta) + 0.5*BD*CD*sind(beta)", "exact": false, "hl": ["sim1","sim2"]}
+  ],
+  "proof": "**Пункт а) — подобие треугольников $ABD$ и $BDC$**\n\n1) **Первая пара равных углов.** Сторона $BC$ касается окружности $\\omega_1$, описанной около $\\triangle ABD$, в точке $B$. По теореме об угле между касательной и хордой угол между касательной $BC$ и хордой $BD$ равен вписанному углу, опирающемуся на дугу $BD$ со стороны точки $A$:\n$$\\angle DBC = \\angle BAD = \\alpha.$$\n\n2) **Вторая пара равных углов.** Сторона $AD$ касается окружности $\\omega_2$, описанной около $\\triangle BCD$, в точке $D$. По той же теореме:\n$$\\angle BDA = \\angle BCD = \\delta.$$\n\n3) **Третья пара.** Сумма углов $\\triangle ABD$: $\\alpha + \\beta + \\delta = 180°$. Сумма углов $\\triangle BDC$: $\\angle BDC + \\delta + \\alpha = 180°$. Отсюда:\n$$\\angle BDC = \\beta = \\angle ABD.$$\n\n4) Два угла $\\triangle ABD$ равны двум углам $\\triangle BDC$ — подобие по двум углам, соответствие $A \\leftrightarrow B$, $B \\leftrightarrow D$, $D \\leftrightarrow C$.\n\n**Пункт б) — нахождение $BD$**\n\nИз подобия:\n$$\\frac{AB}{BD} = \\frac{BD}{DC} \\quad\\Longrightarrow\\quad BD^2 = AB \\cdot DC.$$\nПодставляем: $BD^2 = 10 \\cdot 8{,}1 = 81$, $BD = 9$.\n\nНа чертеже равные углы подписаны градусами: две пары $\\alpha$ и две пары $\\delta$ видны невооружённым глазом; слой «Радиусы» показывает $O_1B \\perp BC$ и $O_2D \\perp AD$ — подтверждение касаний.\n\n**Ответ:** $BD = 9$."
+}

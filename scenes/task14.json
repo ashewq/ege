@@ -1,0 +1,83 @@
+{
+  "version": 1, "mode": "3d", "title": "№14 · Тетраэдр: сечение ⊥ MN",
+  "problem": "В правильном тетраэдре $ABCD$ точки $M$ и $N$ — середины рёбер $AB$ и $CD$ соответственно. Плоскость $\\alpha$ перпендикулярна прямой $MN$ и пересекает ребро $AC$ в точке $L$ так, что $AL = 2$, $LC = 5$.\nа) Докажите, что прямая $MN$ перпендикулярна рёбрам $AB$ и $CD$.\nб) Найдите площадь сечения тетраэдра $ABCD$ плоскостью $\\alpha$.",
+  "params": [
+    {"id": "AL", "name": "AL (на AC)", "min": 0.5, "max": 9.5, "step": 0.5, "default": 2},
+    {"id": "LC", "min": 0.5, "max": 9.5, "step": 0.5, "default": 5}
+  ],
+  "vars": [
+    {"id": "a", "expr": "AL+LC"},
+    {"id": "t", "expr": "AL/a"},
+    {"id": "k", "expr": "1/(2*sqrt(2))"}
+  ],
+  "points": [
+    {"id": "A", "at": ["k", "k", "k"]},
+    {"id": "B", "at": ["k", "-k", "-k"]},
+    {"id": "C", "at": ["-k", "k", "-k"]},
+    {"id": "D", "at": ["-k", "-k", "k"]},
+    {"id": "M", "at": "midpoint(A,B)"},
+    {"id": "N", "at": "midpoint(C,D)"},
+    {"id": "L", "at": "lerp(A,C,t)"},
+    {"id": "K", "at": "lerp(B,C,t)"},
+    {"id": "P", "at": "lerp(B,D,t)"},
+    {"id": "Q", "at": "lerp(A,D,t)"},
+    {"id": "O", "at": "lerp(M,N,t)"}
+  ],
+  "layers": [
+    {"id": "faces", "name": "Грани (полупрозрачные)"},
+    {"id": "section", "name": "Сечение α"},
+    {"id": "edges", "name": "Рёбра"},
+    {"id": "hidden", "name": "Скрытые линии"},
+    {"id": "axis", "name": "Ось MN и ⊥"},
+    {"id": "dims", "name": "Размеры"},
+    {"id": "labels", "name": "Метки"},
+    {"id": "par", "name": "Параллельность AB/CD"},
+    {"id": "aux", "name": "Медианы (п. а)", "on": false}
+  ],
+  "views": [
+    {"name": "На основании", "yaw": 45, "pitch": -125.26},
+    {"name": "Сверху на основание", "yaw": 45, "pitch": 54.74}
+  ],
+  "elements": [
+    {"type": "faces", "polys": [["A","B","C"],["A","B","D"],["A","C","D"],["B","C","D"]], "layer": "faces", "color": "cyan:0.09"},
+    {"type": "polygon", "pts": ["L","K","P","Q"], "layer": "section", "fill": "red:0.17", "stroke": "red", "width": 2.2, "sort3d": true, "hl": ["sec"]},
+    {"type": "edges", "segs": [["A","B"],["A","C"],["A","D"],["B","C"],["B","D"],["C","D"]], "layer": "edges", "hidden": "hidden", "color": "cyan"},
+    {"type": "segment", "pts": ["A","B"], "layer": "par", "color": "amber", "width": 2.2, "hl": ["AB"]},
+    {"type": "segment", "pts": ["C","D"], "layer": "par", "color": "violet", "width": 2.2, "hl": ["CD"]},
+    {"type": "segment", "pts": ["C","M"], "layer": "aux", "color": "amber", "style": "aux", "width": 1.2, "hl": ["CM"]},
+    {"type": "segment", "pts": ["D","M"], "layer": "aux", "color": "amber", "style": "aux", "width": 1.2, "hl": ["DM"]},
+    {"type": "segment", "pts": ["A","N"], "layer": "aux", "color": "violet", "style": "aux", "width": 1.2, "hl": ["AN"]},
+    {"type": "segment", "pts": ["B","N"], "layer": "aux", "color": "violet", "style": "aux", "width": 1.2, "hl": ["BN"]},
+    {"type": "segment", "pts": ["M","N"], "layer": "axis", "color": "amber", "style": "dashdot", "width": 1.8, "hl": ["MN"]},
+    {"type": "right_angle", "vertex": "M", "p1": "N", "p2": "B", "layer": "axis", "color": "amber", "hl": ["perp"]},
+    {"type": "right_angle", "vertex": "N", "p1": "M", "p2": "C", "layer": "axis", "color": "amber", "hl": ["perp"]},
+    {"type": "right_angle", "vertex": "O", "p1": "N", "p2": "K", "layer": "axis", "color": "amber", "hl": ["perp"]},
+    {"type": "dim", "p1": "A", "p2": "L", "label": "AL = {AL}", "layer": "dims", "color": "red", "hl": ["AL"]},
+    {"type": "dim", "p1": "L", "p2": "C", "label": "LC = {LC}", "layer": "dims", "color": "red", "hl": ["LC"]},
+    {"type": "point", "p": "A", "label": "A", "layer": "labels"},
+    {"type": "point", "p": "B", "label": "B", "layer": "labels"},
+    {"type": "point", "p": "C", "label": "C", "layer": "labels"},
+    {"type": "point", "p": "D", "label": "D", "layer": "labels"},
+    {"type": "point", "p": "M", "label": "M", "layer": "labels", "color": "amber", "hl": ["MN"]},
+    {"type": "point", "p": "N", "label": "N", "layer": "labels", "color": "amber", "hl": ["MN"]},
+    {"type": "point", "p": "L", "label": "L", "layer": "labels", "color": "red", "hl": ["sec"]},
+    {"type": "point", "p": "K", "label": "K", "layer": "labels", "color": "red", "hl": ["sec"]},
+    {"type": "point", "p": "P", "label": "P", "layer": "labels", "color": "red", "hl": ["sec"]},
+    {"type": "point", "p": "Q", "label": "Q", "layer": "labels", "color": "red", "hl": ["sec"]},
+    {"type": "point", "p": "O", "label": "O", "layer": "labels", "color": "red", "hl": ["MN","O"]}
+  ],
+  "calcs": [
+    {"name": "Ребро $a = AL + LC$", "expr": "a", "hl": ["edges"]},
+    {"name": "$CM = DM = \\frac{a\\sqrt{3}}{2}$", "expr": "a*sqrt(3)/2", "hl": ["CM","DM"]},
+    {"name": "$AN = BN = \\frac{a\\sqrt{3}}{2}$", "expr": "a*sqrt(3)/2", "hl": ["AN","BN"]},
+    {"name": "$KL = QP = LC$ ($\\parallel AB$)", "expr": "LC", "hl": ["sec","AB"]},
+    {"name": "$LQ = PK = AL$ ($\\parallel CD$)", "expr": "AL", "hl": ["sec","CD"]},
+    {"name": "$S = AL \\cdot LC$", "expr": "AL*LC", "answer": true, "hl": ["sec"]},
+    {"name": "Периметр сечения $= 2a$", "expr": "2*a", "hl": ["sec"]},
+    {"name": "Диагональ $\\sqrt{AL^2 + LC^2}$", "expr": "sqrt(AL^2+LC^2)", "hl": ["sec"]},
+    {"name": "$MN = \\frac{a\\sqrt{2}}{2}$", "expr": "a/sqrt(2)", "hl": ["MN"]},
+    {"name": "$MO = \\frac{AL\\sqrt{2}}{2}$", "expr": "AL/sqrt(2)", "hl": ["MN","O"]},
+    {"name": "$ON = \\frac{LC\\sqrt{2}}{2}$", "expr": "LC/sqrt(2)", "hl": ["MN","O"]}
+  ],
+  "proof": "**Пункт а)**\n\n1) Правильный тетраэдр $ABCD$ — все шесть его рёбер равны. Обозначим длину ребра через $a$. Все четыре грани — равносторонние треугольники со стороной $a$.\n\n2) Точка $M$ — середина ребра $AB$. Рассмотрим грань $ABC$. Отрезок $CM$ — медиана равностороннего треугольника $ABC$, проведённая к стороне $AB$. Длина медианы равностороннего треугольника со стороной $a$:\n$$CM = \\frac{a\\sqrt{3}}{2}.$$\n\n3) Точка $N$ — середина ребра $CD$. Аналогично, в грани $BCD$ отрезок $DN$ — медиана к стороне $BC$. Заметим, однако, что нам удобно посмотреть на треугольник $CMD$: в нём $CM$ — уже найдена, а $DM$ — это медиана равностороннего треугольника $ABD$, проведённая к стороне $AB$. Следовательно:\n$$DM = \\frac{a\\sqrt{3}}{2}.$$\n\n4) В треугольнике $CMD$ стороны $CM = DM = \\frac{a\\sqrt{3}}{2}$ — треугольник равнобедренный с основанием $CD$. Точка $N$ — середина основания $CD$, поэтому отрезок $MN$ является медианой, проведённой к основанию. В равнобедренном треугольнике медиана к основанию является также высотой, то есть\n$$MN \\perp CD.$$\n\n5) Теперь рассмотрим треугольник $ANB$ и точку $N$. В грани $ACD$ отрезок $AN$ — медиана к стороне $CD$; в грани $BCD$ отрезок $BN$ — тоже медиана к стороне $CD$. Значит,\n$$AN = BN = \\frac{a\\sqrt{3}}{2}.$$\n\n6) В треугольнике $ANB$ стороны $AN = BN$ — треугольник равнобедренный с основанием $AB$. Точка $M$ — середина основания $AB$, поэтому медиана $NM$, проведённая к основанию, одновременно является высотой:\n$$MN \\perp AB.$$\n\n7) Таким образом, $MN \\perp AB$ и $MN \\perp CD$. Утверждение пункта а) доказано.\n\n**Пункт б)**\n\n8) Плоскость $\\alpha \\perp MN$. Так как $AB \\perp MN$ и $CD \\perp MN$ (доказано в п. а)), то $AB \\parallel \\alpha$ и $CD \\parallel \\alpha$. Это ключевой факт для построения сечения.\n\n9) Плоскость $\\alpha$ пересекает ребро $AC$ в точке $L$, причём по условию $AL = 2$, $LC = 5$. Так как $CD \\parallel \\alpha$, то линия пересечения $\\alpha$ с гранью $ACD$ проходит через $L$ параллельно $CD$. Обозначим точку пересечения этой линии с ребром $AD$ через $Q$. Тогда $LQ \\parallel CD$.\n\n10) В треугольнике $ACD$ прямая $LQ \\parallel CD$, поэтому по теореме Фалеса (о пропорциональных отрезках):\n$$\\frac{AL}{AC} = \\frac{AQ}{AD} = \\frac{LQ}{CD}.$$\nОбозначим $t = \\frac{AL}{AC} = \\frac{AL}{a}$. Тогда $AQ = t \\cdot AD = \\frac{AL}{a} \\cdot a = AL$, а\n$$LQ = CD \\cdot \\frac{AL}{AC} = a \\cdot \\frac{AL}{a} = AL.$$\n\n11) Аналогично плоскость $\\alpha$ пересекает грань $ABC$ по прямой, параллельной $AB$ (так как $AB \\parallel \\alpha$). Обозначим точку пересечения этой прямой с ребром $BC$ через $K$. Тогда $KL \\parallel AB$, и из подобия треугольников $KLC \\sim ABC$:\n$$KL = AB \\cdot \\frac{LC}{AC} = a \\cdot \\frac{LC}{a} = LC.$$\n\n12) По аналогии, плоскость $\\alpha$ пересекает грани $BCD$ и $ABD$ по отрезкам $PK \\parallel CD$ и $QP \\parallel AB$ соответственно, где $P = BD \\cap \\alpha$. Сечение — четырёхугольник $LKPQ$.\n\n13) Докажем, что $LKPQ$ — прямоугольник. Противоположные стороны $KL \\parallel QP \\parallel AB$ и $LQ \\parallel PK \\parallel CD$, поэтому $LKPQ$ — параллелограмм. Остаётся показать, что смежные стороны перпендикулярны, то есть $AB \\perp CD$.\n\n14) Для доказательства $AB \\perp CD$ рассмотрим плоскость $ABN$. Мы показали, что $AN \\perp CD$ и $BN \\perp CD$ (обе — высоты в равнобедренных треугольниках $ACD$ и $BCD$ с равными боковыми сторонами $a$). Значит, $CD \\perp (ABN)$. Поскольку $AB \\subset (ABN)$, получаем $CD \\perp AB$.\n\n15) Следовательно, смежные стороны параллелограмма $LKPQ$ перпендикулярны, и $LKPQ$ — прямоугольник со сторонами\n$$KL = QP = LC, \\quad LQ = PK = AL.$$\n\n16) Площадь прямоугольника:\n$$S = KL \\cdot LQ = LC \\cdot AL = 5 \\cdot 2 = 10.$$\n\nДополнительно: ось $MN$ проходит через центр $O$ прямоугольника $LKPQ$, причём $MO = \\frac{AL \\sqrt{2}}{2}$ и $ON = \\frac{LC \\sqrt{2}}{2}$ (из пропорциональности вдоль общей перпендикуляра к плоскости $\\alpha$).\n\n**Ответ:** $S = 10$."
+}
