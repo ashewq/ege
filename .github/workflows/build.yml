@@ -10,28 +10,19 @@ env:
   BIN: ege
 
 jobs:
-  # ---------- нативные сборки под каждую ОС ----------
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14          # arm64
+          - os: macos-latest          # arm64 (Apple Silicon)
             target: aarch64-apple-darwin
-            bin_ext: ""
-            archive: tar.gz
-          - os: macos-13          # x86_64
+          - os: macos-13              # x86_64 (Intel)
             target: x86_64-apple-darwin
-            bin_ext: ""
-            archive: tar.gz
-          - os: windows-latest    # MSVC — системные libs не нужны
+          - os: windows-latest        # MSVC
             target: x86_64-pc-windows-msvc
-            bin_ext: ".exe"
-            archive: zip
-          - os: ubuntu-22.04      # Linux + GUI-зависимости для winit
+          - os: ubuntu-22.04          # Linux
             target: x86_64-unknown-linux-gnu
-            bin_ext: ""
-            archive: tar.gz
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -55,32 +46,75 @@ jobs:
       - name: Build release
         run: cargo build --release --target ${{ matrix.target }}
 
-      - name: Package (unix)
-        if: matrix.os != 'windows-latest'
+      # ---------- macOS: .app → .dmg ----------
+      - name: Package macOS DMG
+        if: startsWith(matrix.os, 'macos')
         run: |
-          mkdir out
-          cp target/${{ matrix.target }}/release/${BIN}${{ matrix.bin_ext }} out/
-          cp -r scenes out/
-          cd out && tar czf ../${BIN}-${{ matrix.target }}.tar.gz .
+          APP_NAME="${BIN}.app"
+          DMG_NAME="${BIN}-${{ matrix.target }}.dmg"
 
-      - name: Package (windows)
+          # Создаём структуру .app
+          mkdir -p "${APP_NAME}/Contents/MacOS"
+          mkdir -p "${APP_NAME}/Contents/Resources"
+
+          # Копируем бинарник
+          cp "target/${{ matrix.target }}/release/${BIN}" "${APP_NAME}/Contents/MacOS/${BIN}"
+
+          # Копируем сцены
+          cp -r scenes "${APP_NAME}/Contents/Resources/"
+
+          # Info.plist
+          cat > "${APP_NAME}/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>EGE</string>
+            <key>CFBundleExecutable</key><string>ege</string>
+            <key>CFBundleIdentifier</key><string>local.blueprint.ege</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>0.3.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+
+          # Подписываем (ad-hoc)
+          codesign -s - --force --deep "${APP_NAME}"
+
+          # Создаём DMG
+          hdiutil create -volname "EGE" -srcfolder "${APP_NAME}" -ov -format UDZO "${DMG_NAME}"
+
+          # Загружаем артефакт
+          mkdir -p artifacts
+          mv "${DMG_NAME}" artifacts/
+
+      # ---------- Windows: .exe ----------
+      - name: Package Windows EXE
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory out | Out-Null
-          Copy-Item target/${{ matrix.target }}/release/${env:BIN}.exe out/
-          Copy-Item -Recurse scenes out/
-          Compress-Archive -Path out/* -DestinationPath "${env:BIN}-${{ matrix.target }}.zip"
+          New-Item -ItemType Directory artifacts | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/${env:BIN}.exe" artifacts/
+          # Копируем сцены рядом с exe
+          Copy-Item -Recurse scenes artifacts/
+
+      # ---------- Linux: tar.gz ----------
+      - name: Package Linux
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          mkdir artifacts
+          cp "target/${{ matrix.target }}/release/${BIN}" artifacts/
+          cp -r scenes artifacts/
+          cd artifacts && tar czf "../${BIN}-${{ matrix.target }}.tar.gz" .
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.BIN }}-${{ matrix.target }}
-          path: |
-            ${{ env.BIN }}-${{ matrix.target }}.tar.gz
-            ${{ env.BIN }}-${{ matrix.target }}.zip
+          path: artifacts/*
           if-no-files-found: ignore
 
-  # ---------- кросс-компиляция Windows GNU с Linux (exe без vcruntime) ----------
+  # ---------- Кросс-компиляция Windows GNU (без vcruntime) ----------
   cross-windows-gnu:
     runs-on: ubuntu-22.04
     steps:
@@ -112,17 +146,17 @@ jobs:
 
       - name: Package
         run: |
-          mkdir out
-          cp target/x86_64-pc-windows-gnu/release/${BIN}.exe out/
-          cp -r scenes out/
-          cd out && zip -r ../ege-x86_64-pc-windows-gnu.zip .
+          mkdir artifacts
+          cp target/x86_64-pc-windows-gnu/release/${BIN}.exe artifacts/
+          cp -r scenes artifacts/
+          cd artifacts && zip -r "../${BIN}-x86_64-pc-windows-gnu.zip" .
 
       - uses: actions/upload-artifact@v4
         with:
           name: ege-x86_64-pc-windows-gnu
           path: ege-x86_64-pc-windows-gnu.zip
 
-  # ---------- сборка релиза по тегу ----------
+  # ---------- Релиз ----------
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, cross-windows-gnu]
@@ -132,7 +166,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: "ege-*"
+          pattern: "${{ env.BIN }}-*"
           merge-multiple: true
           path: dist
 

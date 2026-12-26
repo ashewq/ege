@@ -20,9 +20,9 @@ use std::hash::{Hash, Hasher};
 
 const SCENES: [(&str, &str); 4] = [
     ("№14 · Тетраэдр", include_str!("../scenes/task14.json")),
+    ("№16 · Кредит", include_str!("../scenes/task16.json")),
     ("№17 · Касательные", include_str!("../scenes/task17.json")),
     ("№18 · Параметр", include_str!("../scenes/task18.json")),
-    ("№16 · Кредит", include_str!("../scenes/task16.json")),
 ];
 
 const DIGITS: [egui::Key; 9] = [
