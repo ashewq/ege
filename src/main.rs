@@ -2,6 +2,7 @@ mod exact;
 mod expr;
 mod geom;
 mod latex;
+mod mathtex;
 mod paint;
 mod scene;
 
@@ -298,8 +299,7 @@ impl App {
                     let marker = if calc.answer { "\\textbf{" } else { "" };
                     let marker_end = if calc.answer { "}" } else { "" };
                     tex.push_str(&format!(
-                        "  \\item {}{}: ${}${} — ${}$\n",
-                        marker, name, marker_end, expr
+                        "  \\item {marker}{name}: ${expr}$ {marker_end}\n"
                     ));
                 }
                 tex.push_str("\\end{itemize}\n\n");
@@ -357,7 +357,7 @@ impl App {
                                     egui::Frame::new()
                                         .fill(Color32::from_rgb(13, 30, 54))
                                         .stroke(egui::Stroke::new(
-                                            1.0,
+                                            1.0_f32,
                                             Color32::from_rgb(43, 93, 143),
                                         ))
                                         .inner_margin(egui::Margin {
@@ -447,7 +447,7 @@ impl App {
                                     egui::Frame::new()
                                         .fill(Color32::from_rgb(40, 17, 25))
                                         .stroke(egui::Stroke::new(
-                                            1.5,
+                                            1.5_f32,
                                             Color32::from_rgb(255, 84, 104),
                                         ))
                                         .inner_margin(egui::Margin {
@@ -544,7 +544,7 @@ fn convert_proof_to_latex(proof: &str) -> String {
                 result.push_str(&format!("\\subsection*{{{}}}\n\n", latex::to_unicode(&h)));
             }
             latex::Block::Para(p) => {
-                let mut text = latex::to_unicode(&p);
+                let text = latex::to_unicode(&p);
                 // Заменяем **жирный** на \textbf{жирный}
                 let mut out = String::new();
                 let mut chars = text.chars().peekable();
