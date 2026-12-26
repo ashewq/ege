@@ -1,0 +1,140 @@
+name: Build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+env:
+  BIN: ege
+
+jobs:
+  # ---------- нативные сборки под каждую ОС ----------
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14          # arm64
+            target: aarch64-apple-darwin
+            artifact: ${{ env.BIN }}-macos-arm64
+          - os: macos-13          # x86_64 (на 2026 ещё доступен)
+            target: x86_64-apple-darwin
+            artifact: ${{ env.BIN }}-macos-x86_64
+          - os: windows-latest    # MSVC — системные libs не нужны
+            target: x86_64-pc-windows-msvc
+            artifact: ${{ env.BIN }}-windows-x86_64
+          - os: ubuntu-22.04      # Linux + GUI-зависимости для winit/xfce
+            target: x86_64-unknown-linux-gnu
+            artifact: ${{ env.BIN }}-linux-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system deps (Linux)
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libssl-dev libgtk-3-dev libfuse2
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Package (unix)
+        if: matrix.os != 'windows-latest'
+        run: |
+          mkdir out
+          cp target/${{ matrix.target }}/release/${{ env.BIN }} out/
+          cp -r scenes out/
+          cd out && tar czf ../${{ matrix.artifact }}.tar.gz .
+
+      - name: Package (windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/${{ env.BIN }}.exe out/
+          Copy-Item -Recurse scenes out/
+          Compress-Archive -Path out/* -DestinationPath ${{ matrix.artifact }}.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}.tar.gz
+            ${{ matrix.artifact }}.zip
+          if-no-files-found: ignore
+
+  # ---------- кросс-компиляция Windows GNU с Linux (минимальный exe без vcruntime) ----------
+  cross-windows-gnu:
+    runs-on: ubuntu-22.04
+    needs: []
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install mingw-w64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64 libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - name: Linker config
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<'EOF'
+          [target.x86_64-pc-windows-gnu]
+          linker = "x86_64-w64-mingw32-gcc"
+          EOF
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release
+        run: cargo build --release --target x86_64-pc-windows-gnu
+
+      - name: Package
+        run: |
+          mkdir out
+          cp target/x86_64-pc-windows-gnu/release/${{ env.BIN }}.exe out/
+          cp -r scenes out/
+          cd out && zip -r ../ege-windows-gnu-x86_64.zip .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ege-windows-gnu-x86_64
+          path: ege-windows-gnu-x86_64.zip
+
+  # ---------- сборка релиза по тегу ----------
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, cross-windows-gnu]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifacts@v4
+        with:
+          pattern: "ege-*"
+          merge-multiple: true
+          path: dist
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
