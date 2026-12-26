@@ -1,9 +1,10 @@
 //! Мини-тайпсеттер математических формул (LaTeX-подмножество) для egui:
-//! дроби в две ступени, корни с чертой, верхние/нижние индексы, курсив переменных.
-use egui::{text::LayoutJob, Color32, Context, Pos2, Stroke};
+//! дроби в две ступени, корни с чертой, верхние/нижние индексы, курсив переменных,
+//! рамка \boxed{...}.
+use egui::{Color32, Context, Pos2, Stroke};
 
-const ASC: f32 = 0.86; // высота строки над базовой линией, в em
-const DESC: f32 = 0.22; // свисание ниже базовой линии, в em
+const ASC: f32 = 0.86;
+const DESC: f32 = 0.22;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Cls {
@@ -17,10 +18,11 @@ pub enum Cls {
 }
 
 pub enum N {
-    T(String, bool, Cls), // текст, курсив, класс
-    Sp(f32),              // пробел в em
+    T(String, bool, Cls),
+    Sp(f32),
     Frac(Box<N>, Box<N>),
     Sqrt(Box<N>),
+    Boxed(Box<N>),
     Scr {
         base: Box<N>,
         sup: Option<Box<N>>,
@@ -253,6 +255,10 @@ fn cmd(ch: &[char], i: &mut usize, out: &mut Vec<N>) {
             let a = grab(ch, i);
             out.push(N::Sqrt(Box::new(a)));
         }
+        "boxed" => {
+            let a = grab(ch, i);
+            out.push(N::Boxed(Box::new(a)));
+        }
         "text" | "mbox" | "mathrm" | "operatorname" => {
             while *i < ch.len() && ch[*i].is_whitespace() {
                 *i += 1;
@@ -442,7 +448,6 @@ fn sym_cls(name: &str) -> Option<(&'static str, Cls)> {
         "oint" => "∮",
         "bigcup" => "⋃",
         "bigcap" => "⋂",
-        // отношения
         "le" => "≤",
         "leq" => "≤",
         "ge" => "≥",
@@ -481,7 +486,6 @@ fn sym_cls(name: &str) -> Option<(&'static str, Cls)> {
         "uparrow" => "↑",
         "downarrow" => "↓",
         "mid" => "∣",
-        // бинарные
         "cdot" => "·",
         "times" => "×",
         "div" => "÷",
@@ -500,7 +504,6 @@ fn sym_cls(name: &str) -> Option<(&'static str, Cls)> {
         "vee" => "∨",
         "cup" => "∪",
         "cap" => "∩",
-        // открывающие/закрывающие
         "langle" => "⟨",
         "rangle" => "⟩",
         _ => return None,
@@ -527,7 +530,7 @@ fn measure(ctx: &Context, t: &str, s: f32, ital: bool) -> f32 {
     if t.is_empty() {
         return 0.0;
     }
-    let mut job = LayoutJob::default();
+    let mut job = egui::text::LayoutJob::default();
     job.append(
         t,
         0.0,
@@ -550,6 +553,7 @@ fn first_cls(n: &N) -> Cls {
         N::T(_, _, c) => *c,
         N::Row(v) => v.first().map(first_cls).unwrap_or(Cls::Ord),
         N::Scr { base, .. } => first_cls(base),
+        N::Boxed(inner) => first_cls(inner),
         _ => Cls::Ord,
     }
 }
@@ -558,6 +562,7 @@ fn last_cls(n: &N) -> Cls {
         N::T(_, _, c) => *c,
         N::Row(v) => v.last().map(last_cls).unwrap_or(Cls::Ord),
         N::Scr { base, .. } => last_cls(base),
+        N::Boxed(inner) => last_cls(inner),
         _ => Cls::Ord,
     }
 }
@@ -658,16 +663,15 @@ fn layout(ctx: &Context, n: &N, s: f32) -> B {
         }
         N::Sqrt(inner) => {
             let ib = layout(ctx, inner, s);
-            let h = ib.a + 0.20 * s; // высота корня чуть больше
-            let rw = 0.90 * s; // ширина знака корня (было 0.85)
-            let gap = 0.14 * s; // зазор между √ и подкоренным (было 0.12)
+            let h = ib.a + 0.20 * s;
+            let rw = 0.90 * s;
+            let gap = 0.14 * s;
             let w = rw + gap + ib.w + 0.10 * s;
             let mut it = Vec::new();
             for itm in &ib.it {
                 it.push(shift(itm, rw + gap));
             }
             let th = (0.05 * s).max(0.9);
-            // Наклонная часть корня (начинается левее)
             it.push(Item {
                 kind: ItemKind::Rl {
                     x1: -0.05 * rw,
@@ -677,7 +681,6 @@ fn layout(ctx: &Context, n: &N, s: f32) -> B {
                     th,
                 },
             });
-            // Уголок
             it.push(Item {
                 kind: ItemKind::Rl {
                     x1: 0.25 * rw,
@@ -687,7 +690,6 @@ fn layout(ctx: &Context, n: &N, s: f32) -> B {
                     th,
                 },
             });
-            // Горизонтальная черта (с запасом слева)
             it.push(Item {
                 kind: ItemKind::Rl {
                     x1: 0.55 * rw,
@@ -701,6 +703,60 @@ fn layout(ctx: &Context, n: &N, s: f32) -> B {
                 w,
                 a: h,
                 d: ib.d,
+                it,
+            }
+        }
+        N::Boxed(inner) => {
+            let ib = layout(ctx, inner, s);
+            let pad = 0.18 * s;
+            let w = ib.w + 2.0 * pad;
+            let top = -(ib.a + pad);
+            let bot = ib.d + pad;
+            let th = (0.045 * s).max(0.9);
+            let mut it = Vec::new();
+            for itm in &ib.it {
+                it.push(shift(itm, pad));
+            }
+            it.push(Item {
+                kind: ItemKind::Rl {
+                    x1: 0.0,
+                    y1: top,
+                    x2: 0.0,
+                    y2: bot,
+                    th,
+                },
+            });
+            it.push(Item {
+                kind: ItemKind::Rl {
+                    x1: w,
+                    y1: top,
+                    x2: w,
+                    y2: bot,
+                    th,
+                },
+            });
+            it.push(Item {
+                kind: ItemKind::Rl {
+                    x1: 0.0,
+                    y1: top,
+                    x2: w,
+                    y2: top,
+                    th,
+                },
+            });
+            it.push(Item {
+                kind: ItemKind::Rl {
+                    x1: 0.0,
+                    y1: bot,
+                    x2: w,
+                    y2: bot,
+                    th,
+                },
+            });
+            B {
+                w,
+                a: ib.a + pad,
+                d: ib.d + pad,
                 it,
             }
         }
@@ -743,7 +799,7 @@ pub fn paint_box(p: &egui::Painter, ctx: &Context, base: Pos2, b: &B, color: Col
     for itm in &b.it {
         match &itm.kind {
             ItemKind::Tx { t, x, y, s, ital } => {
-                let mut job = LayoutJob::default();
+                let mut job = egui::text::LayoutJob::default();
                 job.append(
                     t,
                     0.0,

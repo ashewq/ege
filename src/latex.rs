@@ -153,6 +153,10 @@ fn handle_cmd(ch: &[char], i: &mut usize, out: &mut String) {
             out.push_str(&g);
             out.push('\u{20D7}');
         }
+        "boxed" => {
+            let g = read_group(ch, i);
+            out.push_str(&g);
+        }
         "left" | "right" | "displaystyle" | "limits" | "nolimits" => {}
         "begin" | "end" => {
             let _ = read_group(ch, i);
@@ -705,6 +709,13 @@ fn tex_free(s: &str) -> String {
                 out.push_str("$\\");
                 out.push_str(&cmd);
                 out.push('$');
+            } else if cmd == "boxed" {
+                out.push_str("\\boxed");
+                if i < ch.len() && ch[i] == '{' {
+                    let (g, ni) = read_brace(&ch, i);
+                    out.push_str(&g);
+                    i = ni;
+                }
             } else {
                 out.push('\\');
                 out.push_str(&cmd);
