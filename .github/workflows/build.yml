@@ -18,8 +18,8 @@ jobs:
         include:
           - os: macos-latest          # arm64 (Apple Silicon)
             target: aarch64-apple-darwin
-          - os: macos-13              # x86_64 (Intel)
-            target: x86_64-apple-darwin
+          # - os: macos-13              # x86_64 (Intel)
+          #   target: x86_64-apple-darwin
           - os: windows-latest        # MSVC
             target: x86_64-pc-windows-msvc
           - os: ubuntu-22.04          # Linux
