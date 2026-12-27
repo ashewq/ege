@@ -11,16 +11,17 @@ env:
   APP_NAME: EMG
 
 jobs:
+  # ---------- Нативные сборки ----------
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: macos-latest          # arm64 (Apple Silicon)
             target: aarch64-apple-darwin
-          - os: windows-latest
+          - os: windows-latest        # MSVC
             target: x86_64-pc-windows-msvc
-          - os: ubuntu-22.04
+          - os: ubuntu-22.04          # Linux
             target: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -33,7 +34,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            libxkbcommon-dev libssl-dev libgtk-3-dev libfuse2 pkg-config
+            libxkbcommon-dev libssl-dev libgtk-3-dev libfuse2 pkg-config \
+            libxdo-dev libx11-dev
 
       - name: Install ImageMagick (Windows)
         if: matrix.os == 'windows-latest'
@@ -50,7 +52,7 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      # ---------- подготовка иконки ----------
+      # ---------- подготовка иконки: macOS ----------
       - name: Prepare macOS icon
         if: startsWith(matrix.os, 'macos') && hashFiles('assets/icon.png') != ''
         run: |
@@ -64,11 +66,11 @@ jobs:
           rm -rf icon.iconset
           echo "macOS icon ready"
 
+      # ---------- подготовка иконки: Windows ----------
       - name: Prepare Windows icon
         if: matrix.os == 'windows-latest' && hashFiles('assets/icon.png') != ''
         shell: pwsh
         run: |
-          # ImageMagick создаёт multi-size .ico
           magick assets/icon.png -define icon:auto-resize=256,128,64,48,32,16 assets/icon.ico
           dir assets\icon.ico
 
@@ -122,7 +124,7 @@ jobs:
           mkdir -p artifacts
           mv "${DMG}" artifacts/
 
-      # ---------- Windows: .exe ----------
+      # ---------- Windows: прямой .exe ----------
       - name: Package Windows EXE
         if: matrix.os == 'windows-latest'
         shell: pwsh
@@ -130,13 +132,12 @@ jobs:
           New-Item -ItemType Directory artifacts | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/${env:BIN}.exe" "artifacts/${env:APP_NAME}-windows-msvc.exe"
 
-      # ---------- Linux: tar.gz + .desktop ----------
+      # ---------- Linux: tar.gz + .desktop + иконка ----------
       - name: Package Linux
         if: matrix.os == 'ubuntu-22.04'
         run: |
           mkdir -p artifacts pkg/usr/bin pkg/usr/share/applications pkg/usr/share/icons/hicolor/512x512/apps
           cp "target/${{ matrix.target }}/release/${BIN}" pkg/usr/bin/
-          cp -r scenes pkg/usr/share/${BIN} 2>/dev/null || true
 
           if [ -f assets/icon.png ]; then
             cp assets/icon.png "pkg/usr/share/icons/hicolor/512x512/apps/${BIN}.png"
@@ -145,7 +146,7 @@ jobs:
           cat > "pkg/usr/share/applications/${BIN}.desktop" <<EOF
           [Desktop Entry]
           Type=Application
-          Name=EMG
+          Name=${APP_NAME}
           Comment=EGE Math Guide
           Exec=${BIN}
           Icon=${BIN}
@@ -161,6 +162,7 @@ jobs:
           path: artifacts/*
           if-no-files-found: error
 
+  # ---------- Кросс-компиляция Windows GNU (без vcruntime) ----------
   cross-windows-gnu:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -209,6 +211,7 @@ jobs:
           path: ${{ env.APP_NAME }}-windows-gnu.zip
           if-no-files-found: error
 
+  # ---------- Релиз ----------
   release:
     if: startsWith(github.ref, 'refs/tags/v') && !cancelled()
     needs: [build, cross-windows-gnu]
@@ -235,7 +238,7 @@ jobs:
 
             - **macOS (Apple Silicon)** — `EMG-aarch64-apple-darwin.dmg`
             - **Windows** — `EMG-windows-msvc.exe` (нужен VC++ Redistributable) или `EMG-windows-gnu.zip` (самодостаточный)
-            - **Linux** — `EMG-x86_64-unknown-linux-gnu.tar.gz` (распаковать в `/`, содержит `.desktop`)
+            - **Linux** — `EMG-x86_64-unknown-linux-gnu.tar.gz` (распаковать в `/`, содержит `.desktop` и иконку)
 
             macOS: если система пишет «приложение повреждено» —
             `xattr -dr com.apple.quarantine /Applications/EMG.app`
