@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 env:
-  BIN: ege
+  BIN: emg
 
 jobs:
   # ---------- Нативные сборки ----------
@@ -70,9 +70,9 @@ jobs:
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
-            <key>CFBundleName</key><string>EGE</string>
-            <key>CFBundleExecutable</key><string>ege</string>
-            <key>CFBundleIdentifier</key><string>local.blueprint.ege</string>
+            <key>CFBundleName</key><string>emg</string>
+            <key>CFBundleExecutable</key><string>emg</string>
+            <key>CFBundleIdentifier</key><string>local.blueprint.emg</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>CFBundleShortVersionString</key><string>0.3.3</string>
             <key>NSHighResolutionCapable</key><true/>
@@ -84,7 +84,7 @@ jobs:
           codesign -s - --force --deep "${APP_NAME}"
 
           # DMG
-          hdiutil create -volname "EGE" -srcfolder "${APP_NAME}" -ov -format UDZO "${DMG_NAME}"
+          hdiutil create -volname "emg" -srcfolder "${APP_NAME}" -ov -format UDZO "${DMG_NAME}"
 
           # Артефакт
           mkdir -p artifacts
@@ -153,8 +153,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ege-x86_64-pc-windows-gnu
-          path: ege-x86_64-pc-windows-gnu.zip
+          name: emg-x86_64-pc-windows-gnu
+          path: emg-x86_64-pc-windows-gnu.zip
 
   # ---------- Релиз ----------
   release:
