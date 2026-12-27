@@ -134,6 +134,14 @@ impl Default for Persist {
     }
 }
 
+/// Состояние захвата вершины.
+struct Grab {
+    point: String,
+    /// (id параметра, градиент экранной позиции по этому параметру)
+    grads: Vec<(String, [f32; 2])>,
+    fit: (f32, [f64; 3]),
+}
+
 struct App {
     p: Persist,
     scene: Option<Scene>,
@@ -144,6 +152,7 @@ struct App {
     canvas: (f32, f32),
     cache: ScanCache,
     show_proof: bool,
+    grab: Option<Grab>,
 }
 
 impl App {
@@ -169,6 +178,7 @@ impl App {
             canvas: (900.0, 720.0),
             cache: ScanCache::default(),
             show_proof: false,
+            grab: None,
         }
     }
 
@@ -402,9 +412,7 @@ impl App {
                                             .color(Color32::from_rgb(232, 244, 255)),
                                     );
                                     ui.label(
-                                        RichText::new("решение · BluePrint Studio")
-                                            .size(11.0)
-                                            .color(muted),
+                                        RichText::new("решение · EMG").size(11.0).color(muted),
                                     );
                                 });
                                 ui.add_space(10.0);
@@ -789,6 +797,7 @@ impl eframe::App for App {
             rot: self.p.rot,
             zoom: self.p.zoom,
             pan: self.p.pan,
+            fit_lock: self.grab.as_ref().map(|g| g.fit),
         };
         let built = geom::build(
             &sc,
@@ -804,11 +813,13 @@ impl eframe::App for App {
         let rows = built.rows;
         let snaps = built.snaps;
         let geom_err = built.err;
+        let handles = built.handles;
+        let cur_fit = built.fit;
         self.show_proof = self.p.show_proof;
 
         egui::TopBottomPanel::top("bar").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.heading("BluePrint Studio");
+                ui.heading("EMG");
                 ui.separator();
                 let cur = if self.p.idx < SCENES.len() {
                     SCENES[self.p.idx].0
@@ -966,9 +977,89 @@ impl eframe::App for App {
                     let (resp, painter) =
                         ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
                     let rect = resp.rect;
+                    // --- захват вершины ---
+                    if resp.clicked_by(egui::PointerButton::Primary) {
+                        if let Some(m) = ctx.input(|i| i.pointer.interact_pos()) {
+                            let local = [m.x - rect.left(), m.y - rect.top()];
+                            let hit = handles.iter()
+                                .map(|(id, p)| (id.clone(), ((p[0]-local[0]).powi(2) + (p[1]-local[1]).powi(2)).sqrt()))
+                                .filter(|(_, d)| *d < 14.0)
+                                .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+                            if let Some((id, _)) = hit {
+                                let v0 = View {
+                                    rot: self.p.rot,
+                                    zoom: self.p.zoom,
+                                    pan: self.p.pan,
+                                    fit_lock: Some(cur_fit),
+                                };
+                                let mut grads = Vec::new();
+                                for prm in &sc.params {
+                                    let base =
+                                        self.p.params.get(&prm.id).copied().unwrap_or(prm.default);
+                                    let eps = (prm.step.max(1e-4)) * 0.5;
+                                    let mut pp = self.p.params.clone();
+                                    pp.insert(prm.id.clone(), (base + eps).clamp(prm.min, prm.max));
+                                    if let Some((scr2, _, _)) =
+                                        geom::probe(&sc, &pp, &v0, self.canvas)
+                                    {
+                                        if let (Some(p0), Some(p1)) = (
+                                            handles.iter().find(|(k, _)| *k == id).map(|(_, p)| *p),
+                                            scr2.get(&id).copied(),
+                                        ) {
+                                            let g = [
+                                                (p1[0] - p0[0]) / eps as f32,
+                                                (p1[1] - p0[1]) / eps as f32,
+                                            ];
+                                            if g[0] * g[0] + g[1] * g[1] > 1e-6 {
+                                                grads.push((prm.id.clone(), g));
+                                            }
+                                        }
+                                    }
+                                }
+                                if !grads.is_empty() {
+                                    self.grab = Some(Grab {
+                                        point: id,
+                                        grads,
+                                        fit: cur_fit,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    if resp.drag_stopped_by(egui::PointerButton::Primary)
+                        || !resp.is_pointer_button_down_on()
+                    {
+                        self.grab = None;
+                    }
+
                     if resp.dragged() {
                         let d = resp.drag_delta();
-                        if mode3d {
+                        if let Some(g) = &self.grab {
+                            // выбираем параметр, чей градиент лучше совпадает с движением мыши
+                            let mut best: Option<(String, f64, f32)> = None;
+                            for (pid, gr) in &g.grads {
+                                let len2 = gr[0] * gr[0] + gr[1] * gr[1];
+                                if len2 < 1e-6 {
+                                    continue;
+                                }
+                                let dot = d.x * gr[0] + d.y * gr[1];
+                                let score = dot.abs() / len2.sqrt();
+                                if best.as_ref().map(|(_, _, s)| score > *s).unwrap_or(true) {
+                                    best = Some((pid.clone(), (dot / len2) as f64, score));
+                                }
+                            }
+                            if let Some((pid, delta, _)) = best {
+                                if let Some(prm) = sc.params.iter().find(|p| p.id == pid) {
+                                    let cur =
+                                        self.p.params.get(&pid).copied().unwrap_or(prm.default);
+                                    let nv = (cur + delta).clamp(prm.min, prm.max);
+                                    self.p.params.insert(pid, nv);
+                                }
+                            }
+                        } else if resp.dragged_by(egui::PointerButton::Secondary) {
+                            pan[0] += d.x;
+                            pan[1] += d.y;
+                        } else if mode3d {
                             let t = geom::mat_mul(
                                 &geom::mat_rot_x(((d.y * 0.4) as f64).to_radians()),
                                 &geom::mat_rot_y(((d.x * 0.4) as f64).to_radians()),
@@ -1000,6 +1091,24 @@ impl eframe::App for App {
                     for pr in prims {
                         paint::draw(&painter, rect.min, pr);
                     }
+
+                    // кружки-ручки на вершинах
+                    for (id, p) in &handles {
+                        let pos = rect.min + egui::vec2(p[0], p[1]);
+                        let active = self.grab.as_ref().map(|g| g.point == *id).unwrap_or(false);
+                        let hovered = ctx
+                            .input(|i| i.pointer.hover_pos())
+                            .map(|m| (m - pos).length() < 14.0)
+                            .unwrap_or(false);
+                        if active || hovered {
+                            painter.circle_stroke(
+                                pos,
+                                11.0,
+                                egui::Stroke::new(2.0, Color32::from_rgb(255, 200, 87)),
+                            );
+                        }
+                    }
+
                     if let Some(e) = &geom_err {
                         painter.text(
                             rect.left_bottom() + egui::vec2(14.0, -16.0),
@@ -1012,11 +1121,8 @@ impl eframe::App for App {
                     painter.text(
                         rect.left_top() + egui::vec2(14.0, 14.0),
                         egui::Align2::LEFT_CENTER,
-                        if mode3d {
-                            "ЛКМ — вращение (трекбол) · колесо — масштаб · S — решение"
-                        } else {
-                            "ЛКМ — панорама · колесо — масштаб · S — решение"
-                        },
+                        if mode3d { "вершина — тянуть · ЛКМ — вращение · ПКМ — панорама · колесо — масштаб · S — решение" }
+                        else { "вершина — тянуть · ЛКМ — панорама · колесо — масштаб · S — решение" },
                         egui::FontId::proportional(11.0),
                         Color32::from_rgb(95, 135, 168),
                     );
@@ -1035,7 +1141,7 @@ fn main() -> eframe::Result<()> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1320.0, 860.0])
-            .with_title("BluePrint Studio · ЕГЭ · синька"),
+            .with_title("EGE Math Guide"),
         ..Default::default()
     };
     eframe::run_native(

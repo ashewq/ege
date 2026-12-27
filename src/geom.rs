@@ -46,6 +46,8 @@ pub struct View {
     pub rot: Mat3,
     pub zoom: f32,
     pub pan: [f32; 2],
+    /// Заморозка автоподгонки на время захвата вершины: (масштаб, центр)
+    pub fit_lock: Option<(f32, [f64; 3])>,
 }
 
 pub struct Row {
@@ -61,6 +63,10 @@ pub struct Built {
     pub rows: Vec<Row>,
     pub snaps: Vec<(String, f64)>,
     pub err: Option<String>,
+    /// Экранные позиции именованных точек (для захвата мышью)
+    pub handles: Vec<(String, P2)>,
+    /// Текущие (масштаб, центр) — чтобы можно было их заморозить
+    pub fit: (f32, [f64; 3]),
 }
 
 #[derive(Default)]
@@ -499,8 +505,66 @@ pub fn build(
             rows: vec![],
             snaps: vec![],
             err: Some(e),
+            handles: vec![],
+            fit: (1.0, [0.0; 3]),
         },
     }
+}
+
+/// Автоподгонка: масштаб + центр по всем точкам сцены.
+fn fit_camera(sc: &Scene, pts: &HashMap<String, P3>, v: &View, wh: (f32, f32)) -> (f32, [f64; 3]) {
+    if let Some(lock) = v.fit_lock {
+        return lock;
+    }
+    let n = pts.len().max(1) as f64;
+    let sum = pts
+        .values()
+        .fold([0.0; 3], |a, p| [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
+    let centroid = [sum[0] / n, sum[1] / n, sum[2] / n];
+    let minwh = wh.0.min(wh.1).max(50.0);
+    if sc.mode == Mode::D3 {
+        let radius = pts
+            .values()
+            .map(|p| dist(*p, centroid))
+            .fold(0.0f64, f64::max)
+            .max(1e-6);
+        (v.zoom * 0.40 * minwh / radius as f32, [0.0; 3])
+    } else {
+        let xs: Vec<f64> = pts.values().map(|p| p[0]).collect();
+        let ys: Vec<f64> = pts.values().map(|p| p[1]).collect();
+        let x0 = xs.iter().cloned().fold(f64::INFINITY, f64::min);
+        let x1 = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let y0 = ys.iter().cloned().fold(f64::INFINITY, f64::min);
+        let y1 = ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let span = (x1 - x0).max(y1 - y0).max(1e-6);
+        (
+            v.zoom * 0.66 * minwh / span as f32,
+            [(x0 + x1) / 2.0, (y0 + y1) / 2.0, 0.0],
+        )
+    }
+}
+
+/// Быстрый зонд: только точки → экран, без элементов/корней/скана.
+/// Нужен для расчёта градиентов при захвате вершины.
+pub fn probe(
+    sc: &Scene,
+    params: &HashMap<String, f64>,
+    v: &View,
+    wh: (f32, f32),
+) -> Option<(HashMap<String, P2>, f32, [f64; 3])> {
+    let (_, pts) = resolve(sc, params).ok()?;
+    let (s, off) = fit_camera(sc, &pts, v, wh);
+    let cam = Cam {
+        m: v.rot,
+        s,
+        cx: wh.0 / 2.0,
+        cyy: wh.1 / 2.0,
+        off,
+        pan: v.pan,
+        mode: sc.mode,
+    };
+    let scr = pts.iter().map(|(k, p)| (k.clone(), cam.scr(*p))).collect();
+    Some((scr, s, off))
 }
 
 fn try_build(
@@ -560,32 +624,12 @@ fn try_build(
     }
 
     // --- камера ---
+    let (s, off) = fit_camera(sc, &pts, v, wh);
     let n = pts.len().max(1) as f64;
     let sum = pts
         .values()
         .fold([0.0; 3], |a, p| [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
     let centroid = [sum[0] / n, sum[1] / n, sum[2] / n];
-    let minwh = wh.0.min(wh.1).max(50.0);
-    let (s, off) = if sc.mode == Mode::D3 {
-        let radius = pts
-            .values()
-            .map(|p| dist(*p, centroid))
-            .fold(0.0f64, f64::max)
-            .max(1e-6);
-        (v.zoom * 0.40 * minwh / radius as f32, [0.0; 3])
-    } else {
-        let xs: Vec<f64> = pts.values().map(|p| p[0]).collect();
-        let ys: Vec<f64> = pts.values().map(|p| p[1]).collect();
-        let x0 = xs.iter().cloned().fold(f64::INFINITY, f64::min);
-        let x1 = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-        let y0 = ys.iter().cloned().fold(f64::INFINITY, f64::min);
-        let y1 = ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-        let span = (x1 - x0).max(y1 - y0).max(1e-6);
-        (
-            v.zoom * 0.66 * minwh / span as f32,
-            [(x0 + x1) / 2.0, (y0 + y1) / 2.0, 0.0],
-        )
-    };
     let cam = Cam {
         m: v.rot,
         s,
@@ -597,6 +641,11 @@ fn try_build(
     };
     let scr: HashMap<String, P2> = pts.iter().map(|(k, p)| (k.clone(), cam.scr(*p))).collect();
     let cs = cam.scr(centroid);
+    let handles: Vec<(String, P2)> = scr
+        .iter()
+        .filter(|(k, _)| !k.starts_with('W'))
+        .map(|(k, p)| (k.clone(), *p))
+        .collect();
     let pt = |name: &str| -> Result<P2, String> {
         scr.get(name)
             .copied()
@@ -1276,5 +1325,7 @@ fn try_build(
         rows,
         snaps: cache.snaps.clone(),
         err: None,
+        handles,
+        fit: (s, off),
     })
 }
