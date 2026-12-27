@@ -21,6 +21,13 @@ fn gcd(a: i64, b: i64) -> i64 {
 }
 
 impl Ex {
+    fn rational(n: i64, d: i64) -> Option<Ex> {
+        if n == i64::MIN || d == i64::MIN || d == 0 {
+            None
+        } else {
+            Some(Self::r(n, d))
+        }
+    }
     pub fn r(n: i64, d: i64) -> Ex {
         if d == 0 {
             return Ex::R(0, 1);
@@ -34,7 +41,15 @@ impl Ex {
         Ex::R(n / g, d / g)
     }
 
-    pub fn s(k: i64, m: i64, den: i64) -> Ex {
+    fn radical(k: i64, m: i64, den: i64) -> Option<Ex> {
+        // Bound trial division and keep f64 if the symbolic part overflows.
+        if !(0..=1_000_000_000).contains(&m) || den == i64::MIN || k == i64::MIN {
+            return None;
+        }
+        k.abs().checked_mul((m as f64).sqrt().ceil() as i64)?;
+        Some(Ex::s(k, m, den))
+    }
+    fn s(k: i64, m: i64, den: i64) -> Ex {
         if k == 0 || den == 0 || m <= 0 {
             return Ex::R(0, 1);
         }
@@ -63,10 +78,11 @@ impl Ex {
             return None;
         }
         for d in [
-            1i64, 2, 4, 5, 8, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000,
+            1i64, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 18, 20, 25, 50, 100, 200, 250,
+            500, 1000, 2000, 5000, 10000,
         ] {
             let n = v * d as f64;
-            if (n - n.round()).abs() < 1e-9 && n.abs() < 1e12 {
+            if (n - n.round()).abs() < 1e-9 && n.abs() < 1e12 && (v == 0.0 || n.round() != 0.0) {
                 return Some(Ex::r(n.round() as i64, d));
             }
         }
@@ -89,35 +105,46 @@ impl Ex {
 
     pub fn add(self, o: Ex) -> Option<Ex> {
         match (self, o) {
-            (Ex::R(n1, d1), Ex::R(n2, d2)) => Some(Ex::r(n1 * d2 + n2 * d1, d1 * d2)),
-            (Ex::S(k1, m1, d1), Ex::S(k2, m2, d2)) if m1 == m2 => {
-                Some(Ex::s(k1 * d2 + k2 * d1, m1, d1 * d2))
-            }
+            (Ex::R(n1, d1), Ex::R(n2, d2)) => Self::rational(
+                n1.checked_mul(d2)?.checked_add(n2.checked_mul(d1)?)?,
+                d1.checked_mul(d2)?,
+            ),
+            (Ex::S(k1, m1, d1), Ex::S(k2, m2, d2)) if m1 == m2 => Ex::radical(
+                k1.checked_mul(d2)?.checked_add(k2.checked_mul(d1)?)?,
+                m1,
+                d1.checked_mul(d2)?,
+            ),
             _ => None,
         }
     }
 
     pub fn mul(self, o: Ex) -> Option<Ex> {
         match (self, o) {
-            (Ex::R(n1, d1), Ex::R(n2, d2)) => Some(Ex::r(n1 * n2, d1 * d2)),
-            (Ex::R(n, d), Ex::S(k, m, e)) | (Ex::S(k, m, e), Ex::R(n, d)) => {
-                Some(Ex::s(n * k, m, d * e))
+            (Ex::R(n1, d1), Ex::R(n2, d2)) => {
+                Self::rational(n1.checked_mul(n2)?, d1.checked_mul(d2)?)
             }
-            (Ex::S(k1, m1, d1), Ex::S(k2, m2, d2)) => Some(Ex::s(k1 * k2, m1 * m2, d1 * d2)),
+            (Ex::R(n, d), Ex::S(k, m, e)) | (Ex::S(k, m, e), Ex::R(n, d)) => {
+                Ex::radical(n.checked_mul(k)?, m, d.checked_mul(e)?)
+            }
+            (Ex::S(k1, m1, d1), Ex::S(k2, m2, d2)) => Ex::radical(
+                k1.checked_mul(k2)?,
+                m1.checked_mul(m2)?,
+                d1.checked_mul(d2)?,
+            ),
         }
     }
 
     pub fn inv(self) -> Option<Ex> {
         match self {
             Ex::R(n, d) if n != 0 => Some(Ex::r(d, n)),
-            Ex::S(k, m, d) if k != 0 => Some(Ex::s(d, m, k * m)),
+            Ex::S(k, m, d) if k != 0 => Ex::radical(d, m, k.checked_mul(m)?),
             _ => None,
         }
     }
 
     pub fn sqrt(self) -> Option<Ex> {
         match self {
-            Ex::R(n, d) if n >= 0 => Some(Ex::s(1, n * d, d)),
+            Ex::R(n, d) if n >= 0 => Ex::radical(1, n.checked_mul(d)?, d),
             _ => None,
         }
     }

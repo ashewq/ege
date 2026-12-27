@@ -7,7 +7,7 @@ use crate::{
     paint::*,
     scene::*,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
 pub type P3 = [f64; 3];
@@ -51,6 +51,7 @@ pub struct View {
 }
 
 pub struct Row {
+    pub value: Option<f64>,
     pub name: String,
     pub exact: String,
     pub approx: String,
@@ -71,6 +72,8 @@ pub struct Built {
 
 #[derive(Default)]
 pub struct ScanCache {
+    roots_key: Option<u64>,
+    root_sets: Vec<Vec<f64>>,
     key: u64,
     counts: Vec<(f64, usize)>,
     snaps: Vec<(String, f64)>,
@@ -124,104 +127,15 @@ pub fn circumcenter(a: P3, b: P3, c: P3) -> Option<P3> {
 
 /* ---------- поиск корней (знак + касания) ---------- */
 
-fn push_root(out: &mut Vec<f64>, x: f64, tol: f64) {
-    if x.is_finite() && out.iter().all(|&r| (r - x).abs() > tol) {
-        out.push(x);
-    }
-}
-
-/// Без второй части (экстремумы с |F|≈0) теряются все кратные корни —
-/// а в №18 все три ответа именно такие.
-pub fn find_roots(mut f: impl FnMut(f64) -> f64, lo: f64, hi: f64, n: usize) -> Vec<f64> {
-    let n = n.max(16);
-    let tol = (hi - lo) * 1e-4;
-    let mut out: Vec<f64> = Vec::new();
-    let xs: Vec<(f64, f64)> = (0..=n)
-        .map(|i| {
-            let x = lo + (hi - lo) * i as f64 / n as f64;
-            (x, f(x))
-        })
-        .collect();
-
-    for w in xs.windows(2) {
-        let (x0, y0) = w[0];
-        let (x1, y1) = w[1];
-        if !y0.is_finite() || !y1.is_finite() {
-            continue;
-        }
-        if y0.abs() < 1e-9 {
-            push_root(&mut out, x0, tol);
-        }
-        if y0 * y1 < 0.0 {
-            let (mut a, mut b, mut fa) = (x0, x1, y0);
-            for _ in 0..64 {
-                let m = 0.5 * (a + b);
-                let fm = f(m);
-                if fa * fm <= 0.0 {
-                    b = m;
-                } else {
-                    a = m;
-                    fa = fm;
-                }
-            }
-            push_root(&mut out, 0.5 * (a + b), tol);
-        }
-    }
-
-    for w in xs.windows(3) {
-        let (x0, y0) = w[0];
-        let (_, y1) = w[1];
-        let (x2, y2) = w[2];
-        if !y0.is_finite() || !y1.is_finite() || !y2.is_finite() {
-            continue;
-        }
-        let (d0, d1) = (y1 - y0, y2 - y1);
-        if (d0 < 0.0 && d1 > 0.0) || (d0 > 0.0 && d1 < 0.0) {
-            let sgn = if d0 < 0.0 { 1.0 } else { -1.0 };
-            let (mut a, mut b) = (x0, x2);
-            let g = 0.618_033_988_749_894_9;
-            let (mut c, mut d) = (b - g * (b - a), a + g * (b - a));
-            let (mut fc, mut fd) = (sgn * f(c), sgn * f(d));
-            for _ in 0..60 {
-                if fc < fd {
-                    b = d;
-                    d = c;
-                    fd = fc;
-                    c = b - g * (b - a);
-                    fc = sgn * f(c);
-                } else {
-                    a = c;
-                    c = d;
-                    fc = fd;
-                    d = a + g * (b - a);
-                    fd = sgn * f(d);
-                }
-            }
-            let xm = 0.5 * (a + b);
-            if f(xm).abs() < 1e-6 {
-                push_root(&mut out, xm, tol);
-            }
-        }
-    }
-    out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    out
-}
+use crate::roots::find_roots;
 
 fn roots_of(ast: &expr::Expr, env: &Env, lo: f64, hi: f64, n: usize) -> Vec<f64> {
-    let mut e2 = env.clone();
-    let f = |x: f64| {
-        e2.insert("x".into(), Val::bare(x));
-        expr::eval(ast, &e2).map(|v| v.f).unwrap_or(f64::NAN)
-    };
-    find_roots(f, lo, hi, n)
+    find_roots(|x| expr::sample(ast, env, x).unwrap_or(f64::NAN), lo, hi, n)
 }
 
 /* ---------- резолв сцены ---------- */
 
-fn resolve(
-    sc: &Scene,
-    params: &HashMap<String, f64>,
-) -> Result<(Env, HashMap<String, P3>), String> {
+fn resolve_env(sc: &Scene, params: &HashMap<String, f64>) -> Result<Env, String> {
     let mut env = Env::new();
     env.insert("pi".into(), Val::bare(std::f64::consts::PI));
     env.insert("e".into(), Val::bare(std::f64::consts::E));
@@ -241,6 +155,14 @@ fn resolve(
         .map_err(|e| format!("var {}: {e}", v.id))?;
         env.insert(v.id.clone(), val);
     }
+    Ok(env)
+}
+
+fn resolve(
+    sc: &Scene,
+    params: &HashMap<String, f64>,
+) -> Result<(Env, HashMap<String, P3>), String> {
+    let env = resolve_env(sc, params)?;
     let mut pts: HashMap<String, P3> = HashMap::new();
     for pd in &sc.points {
         let p = match &pd.at {
@@ -374,8 +296,7 @@ fn fx(ehl: &[String], layer: &str, hl: &[String]) -> (f32, f32) {
     if hl.is_empty() {
         return (1.0, 0.0);
     }
-    let set: HashSet<&str> = hl.iter().map(|s| s.as_str()).collect();
-    let matched = ehl.iter().any(|t| set.contains(t.as_str())) || set.contains(layer);
+    let matched = hl.iter().any(|t| t == layer || ehl.contains(t));
     if matched {
         (1.0, 0.8)
     } else {
@@ -436,7 +357,7 @@ fn compute_scan(
             domain,
             samples,
             ..
-        } => Some((expr.clone(), *domain, samples.unwrap_or(320))),
+        } => Some((expr.clone(), *domain, samples.unwrap_or(800))),
         _ => None,
     });
     let Some((rexpr, domain, ns)) = roots_el else {
@@ -447,14 +368,14 @@ fn compute_scan(
         Err(_) => return (vec![], vec![]),
     };
 
-    let steps = steps.clamp(20, 2000);
+    let steps = steps.clamp(1, 2000);
+    let mut pp = params.clone();
     let mut counts = Vec::with_capacity(steps + 1);
     for i in 0..=steps {
         let v = lo + (hi - lo) * i as f64 / steps as f64;
-        let mut pp = params.clone();
         pp.insert(param.to_string(), v);
-        let cnt = match resolve(sc, &pp) {
-            Ok((env, _)) => roots_of(&ast, &env, domain[0], domain[1], ns).len(),
+        let cnt = match resolve_env(sc, &pp) {
+            Ok(env) => roots_of(&ast, &env, domain[0], domain[1], ns).len(),
             Err(_) => 0,
         };
         counts.push((v, cnt));
@@ -474,15 +395,12 @@ fn compute_scan(
         let end = i;
         if start == end {
             snaps.push((param.to_string(), counts[start].0));
-        } else {
-            snaps.push((param.to_string(), counts[start].0));
-            snaps.push((param.to_string(), counts[end].0));
         }
+        // A run of good samples is not an interval with certified endpoints.
+        // Show it on the strip but never mark the last sample as a boundary.
         i += 1;
     }
-    for (_, v) in snaps.iter_mut() {
-        *v = (*v * 1e9).round() / 1e9;
-    }
+
     (counts, snaps)
 }
 
@@ -580,22 +498,42 @@ fn try_build(
     let (mut env, pts) = resolve(sc, params)?;
 
     // --- pre-pass: корни → nroots / root1..N ---
-    let mut root_sets: Vec<Vec<f64>> = Vec::new();
-    for el in &sc.elements {
-        if let Element::Roots {
-            expr: fe,
-            domain,
-            samples,
-            ..
-        } = el
-        {
-            let ast = expr::parse(fe).map_err(|e| format!("roots: {e}"))?;
-            let rs = roots_of(&ast, &env, domain[0], domain[1], samples.unwrap_or(800));
-            env.insert("nroots".into(), Val::n(rs.len() as f64));
-            for (i, r) in rs.iter().enumerate() {
-                env.insert(format!("root{}", i + 1), Val::bare(*r));
+    // Root locations depend on the scene and parameters, not the camera or highlight.
+    let mut digest = std::collections::hash_map::DefaultHasher::new();
+    scene_hash.hash(&mut digest);
+    for p in &sc.params {
+        env[&p.id].f.to_bits().hash(&mut digest);
+    }
+    let key = digest.finish();
+    if cache.roots_key != Some(key) {
+        let mut result = Vec::new();
+        for el in &sc.elements {
+            if let Element::Roots {
+                expr: fe,
+                domain,
+                samples,
+                ..
+            } = el
+            {
+                let ast = expr::parse(fe).map_err(|e| format!("roots: {e}"))?;
+                result.push(roots_of(
+                    &ast,
+                    &env,
+                    domain[0],
+                    domain[1],
+                    samples.unwrap_or(800),
+                ));
             }
-            root_sets.push(rs);
+        }
+        cache.root_sets = result;
+        cache.roots_key = Some(key);
+    }
+    let root_sets = &cache.root_sets;
+    // The scan and nroots both refer to the first roots element.
+    if let Some(rs) = root_sets.first() {
+        env.insert("nroots".into(), Val::n(rs.len() as f64));
+        for (i, r) in rs.iter().enumerate() {
+            env.insert(format!("root{}", i + 1), Val::bare(*r));
         }
     }
 
@@ -603,10 +541,13 @@ fn try_build(
     let mut rows = Vec::new();
     for c in &sc.calcs {
         let val = expr::parse(&c.expr).and_then(|a| expr::eval(&a, &env));
+        let value = val.as_ref().ok().map(|v| v.f).filter(|v| v.is_finite());
         let (exact, approx) = match val {
             Ok(val) if val.f.is_finite() => (
                 if c.exact {
-                    val.ex.map(|x| x.pretty()).unwrap_or_else(|| "—".into())
+                    val.ex
+                        .map(|x| format!("{}{}", x.pretty(), c.unit.as_deref().unwrap_or("")))
+                        .unwrap_or_else(|| "—".into())
                 } else {
                     "—".into()
                 },
@@ -615,6 +556,7 @@ fn try_build(
             _ => ("—".into(), "нет".into()),
         };
         rows.push(Row {
+            value,
             name: latex::to_unicode(&c.name),
             exact,
             approx,
@@ -870,7 +812,12 @@ fn try_build(
             }
 
             Element::Point {
-                p, label, color, r, ..
+                p,
+                label,
+                color,
+                r,
+                label_offset,
+                ..
             } => {
                 let q = pt(p)?;
                 let c = Col::parse(color.as_deref().unwrap_or("ink")).alpha(af);
@@ -883,8 +830,9 @@ fn try_build(
                 if let Some(lb) = label {
                     let d = [q[0] - cs[0], q[1] - cs[1]];
                     let l = (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-3);
+                    let delta = label_offset.unwrap_or([d[0] / l * 17., d[1] / l * 17.]);
                     prims.push(Prim::Text {
-                        p: [q[0] + d[0] / l * 17.0, q[1] + d[1] / l * 17.0],
+                        p: [q[0] + delta[0], q[1] + delta[1]],
                         s: latex::to_unicode(lb),
                         size: 17.0,
                         c,
@@ -1085,7 +1033,6 @@ fn try_build(
                 let ast = expr::parse(fe).map_err(|e| format!("plot: {e}"))?;
                 let ns = samples.unwrap_or(400).clamp(16, 4000);
                 let col = Col::parse(color.as_deref().unwrap_or("cyan")).alpha(af);
-                let mut e2 = env.clone();
                 let mut run: Vec<P2> = Vec::new();
                 let lim_x = wh.0 * 2.0;
                 let lim_y = wh.1 * 3.0;
@@ -1103,11 +1050,7 @@ fn try_build(
                 };
                 for i in 0..=ns {
                     let x = domain[0] + (domain[1] - domain[0]) * i as f64 / ns as f64;
-                    e2.insert("x".into(), Val::bare(x));
-                    let y = match expr::eval(&ast, &e2) {
-                        Ok(v) => v.f,
-                        Err(_) => f64::NAN,
-                    };
+                    let y = expr::sample(&ast, &env, x).unwrap_or(f64::NAN);
                     if !y.is_finite() {
                         flush(&mut prims, &mut run);
                         continue;
@@ -1131,18 +1074,19 @@ fn try_build(
                 labels,
                 ..
             } => {
-                let rs = root_sets.get(root_idx).cloned().unwrap_or_default();
+                let rs = root_sets
+                    .get(root_idx)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
                 root_idx += 1;
                 let col = Col::parse(color.as_deref().unwrap_or("red")).alpha(af);
                 let yast = yexpr.as_deref().map(expr::parse).transpose().ok().flatten();
-                let mut e2 = env.clone();
-                for r in rs {
+                for &r in rs {
                     let mut q = cam.scr([r, 0.0, 0.0]);
                     if let Some(ast) = &yast {
-                        e2.insert("x".into(), Val::bare(r));
-                        if let Ok(y) = expr::eval(ast, &e2) {
-                            if y.f.is_finite() {
-                                let p = cam.scr([r, y.f, 0.0]);
+                        if let Ok(y) = expr::sample(ast, &env, r) {
+                            if y.is_finite() {
+                                let p = cam.scr([r, y, 0.0]);
                                 prims.push(Prim::Line {
                                     a: q,
                                     b: p,
@@ -1252,7 +1196,7 @@ fn try_build(
                 });
                 prims.push(Prim::Text {
                     p: [(x0 + x1) / 2.0, y1 + 14.0],
-                    s: format!("скан по {param}: 0 / 1 / 2 / 3+ корней · цель = {target}"),
+                    s: format!("Сетка по {param} · 0 / 1 / 2 / 3+ корней · цель {target}"),
                     size: 12.0,
                     c: Col::parse("ink:0.6").alpha(af),
                 });
@@ -1272,54 +1216,6 @@ fn try_build(
         }
     }
 
-    // --- рамка листа + штамп ---
-    let (w, h) = wh;
-    prims.push(Prim::Poly {
-        pts: vec![
-            [8.0, 8.0],
-            [w - 8.0, 8.0],
-            [w - 8.0, h - 8.0],
-            [8.0, h - 8.0],
-        ],
-        closed: true,
-        fill: None,
-        stroke: Some((Col::parse("cyan:0.35"), 1.0)),
-    });
-    prims.push(Prim::Poly {
-        pts: vec![
-            [w - 282.0, 72.0],
-            [w - 12.0, 72.0],
-            [w - 12.0, 120.0],
-            [w - 282.0, 120.0],
-        ],
-        closed: true,
-        fill: Some(Col(11, 28, 51, 235)),
-        stroke: Some((Col::parse("cyan:0.3"), 1.0)),
-    });
-    prims.push(Prim::Text {
-        p: [w - 147.0, 86.0],
-        s: latex::to_unicode(&sc.title),
-        size: 12.0,
-        c: Col::parse("cyan:0.9"),
-    });
-    let psum: Vec<String> = sc
-        .params
-        .iter()
-        .map(|p| {
-            format!(
-                "{}={}",
-                p.id,
-                fmt(env.get(&p.id).map(|v| v.f).unwrap_or(p.default))
-            )
-        })
-        .collect();
-    prims.push(Prim::Text {
-        p: [w - 147.0, 106.0],
-        s: format!("{} · ×{:.2}", psum.join(" · "), v.zoom),
-        size: 11.0,
-        c: Col::parse("ink:0.55"),
-    });
-
     Ok(Built {
         prims,
         rows,
@@ -1328,4 +1224,9 @@ fn try_build(
         handles,
         fit: (s, off),
     })
+}
+impl ScanCache {
+    pub fn first_roots(&self) -> Option<&[f64]> {
+        self.root_sets.first().map(Vec::as_slice)
+    }
 }

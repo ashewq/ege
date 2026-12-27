@@ -5,13 +5,13 @@ use egui::{Color32, Pos2, Stroke};
 #[derive(Clone, Copy)]
 pub struct Col(pub u8, pub u8, pub u8, pub u8);
 
-pub const CYAN: Col = Col(90, 208, 255, 255);
-pub const RED: Col = Col(255, 84, 104, 255);
-pub const AMBER: Col = Col(255, 200, 87, 255);
-pub const VIOLET: Col = Col(199, 146, 234, 255);
-pub const TEAL: Col = Col(77, 227, 192, 255);
-pub const INK: Col = Col(217, 237, 255, 255);
-pub const DIMC: Col = Col(30, 60, 95, 255);
+pub const CYAN: Col = Col(185, 206, 221, 255);
+pub const RED: Col = Col(241, 134, 128, 255);
+pub const AMBER: Col = Col(230, 197, 138, 255);
+pub const VIOLET: Col = Col(193, 172, 212, 255);
+pub const TEAL: Col = Col(98, 204, 167, 255);
+pub const INK: Col = Col(238, 238, 238, 255);
+pub const DIMC: Col = Col(75, 75, 75, 255);
 
 impl Col {
     pub fn parse(s: &str) -> Col {
@@ -170,8 +170,8 @@ pub fn draw(p: &egui::Painter, o: Pos2, prim: &Prim) {
 }
 
 pub fn grid(p: &egui::Painter, r: egui::Rect) {
-    let minor = Color32::from_rgb(16, 38, 63);
-    let major = Color32::from_rgb(22, 52, 87);
+    let minor = Color32::from_rgb(31, 31, 31);
+    let major = Color32::from_rgb(42, 42, 42);
     let n = ((r.width() / 24.0) as usize) + 1;
     let m = ((r.height() / 24.0) as usize) + 1;
     for i in 0..=n {
@@ -202,9 +202,9 @@ pub fn svg(prims: &[Prim], w: f32, h: f32) -> String {
     let mut s = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n\
          <defs><pattern id=\"g\" width=\"120\" height=\"120\" patternUnits=\"userSpaceOnUse\">\
-         <path d=\"M24 0V120M48 0V120M72 0V120M96 0V120M0 24H120M0 48H120M0 72H120M0 96H120\" stroke=\"#10263f\" stroke-width=\"0.7\" fill=\"none\"/>\
-         <path d=\"M0 0H120M0 0V120\" stroke=\"#163457\" stroke-width=\"1\" fill=\"none\"/></pattern></defs>\n\
-         <rect width=\"{w}\" height=\"{h}\" fill=\"#0a1830\"/><rect width=\"{w}\" height=\"{h}\" fill=\"url(#g)\"/>\n");
+         <path d=\"M24 0V120M48 0V120M72 0V120M96 0V120M0 24H120M0 48H120M0 72H120M0 96H120\" stroke=\"#1f1f1f\" stroke-width=\"0.7\" fill=\"none\"/>\
+         <path d=\"M0 0H120M0 0V120\" stroke=\"#2a2a2a\" stroke-width=\"1\" fill=\"none\"/></pattern></defs>\n\
+         <rect width=\"{w}\" height=\"{h}\" fill=\"#181818\"/><rect width=\"{w}\" height=\"{h}\" fill=\"url(#g)\"/>\n");
     for pr in prims {
         match pr {
             Prim::Line { a, b, c, w, dash } => {
@@ -255,7 +255,7 @@ pub fn svg(prims: &[Prim], w: f32, h: f32) -> String {
             }
             Prim::Text { p, s: t, size, c } => {
                 s += &format!(
-                    "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Georgia,'Times New Roman',serif\" \
+                    "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Georgia,'Times New Roman','Liberation Serif','DejaVu Serif',serif\" \
                      font-style=\"italic\" font-size=\"{size}\" fill=\"{}\" text-anchor=\"middle\" \
                      dominant-baseline=\"central\">{}</text>\n",
                     p[0], p[1], c.css(), esc(t));

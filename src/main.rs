@@ -3,20 +3,26 @@
     windows_subsystem = "windows"
 )]
 
+mod answer;
+mod desk;
 mod exact;
 mod expr;
+mod formula;
 mod geom;
 mod latex;
 mod mathtex;
 mod menu;
 mod paint;
+mod roots;
 mod scene;
+mod theme;
 
 use egui::{Color32, RichText};
 use geom::{ScanCache, View};
 use scene::{Bundle, Mode, Scene};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+mod loader;
+use loader::parse_any;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
@@ -41,112 +47,14 @@ const DIGITS: [egui::Key; 9] = [
     egui::Key::Num9,
 ];
 
-const C_MUTED: Color32 = Color32::from_rgb(95, 135, 168);
-const C_ACCENT: Color32 = Color32::from_rgb(140, 200, 255);
-const C_AMBER: Color32 = Color32::from_rgb(255, 200, 87);
+const C_MUTED: Color32 = theme::SOFT;
+const C_ACCENT: Color32 = theme::INK;
+const C_AMBER: Color32 = theme::GREEN;
 
 fn hash_str(s: &str) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     s.hash(&mut h);
     h.finish()
-}
-
-fn trim_keys(v: &mut Value) {
-    match v {
-        Value::Object(m) => {
-            let old = std::mem::take(m);
-            for (k, mut val) in old {
-                trim_keys(&mut val);
-                m.insert(k.trim().to_string(), val);
-            }
-        }
-        Value::Array(a) => {
-            for x in a {
-                trim_keys(x);
-            }
-        }
-        Value::String(s) => {
-            *s = s.trim().to_string();
-        }
-        _ => {}
-    }
-}
-
-fn parse_any(src: &str) -> Result<Vec<Scene>, String> {
-    let mut v: Value = serde_json::from_str(src.trim()).map_err(|e| format!("JSON: {e}"))?;
-    trim_keys(&mut v);
-    if v.is_array() {
-        let list: Vec<Scene> =
-            serde_json::from_value(v).map_err(|e| format!("массив сцен: {e}"))?;
-        if list.is_empty() {
-            return Err("пустой массив сцен".into());
-        }
-        Ok(list)
-    } else if v.get("scenes").is_some() {
-        let b: Bundle = serde_json::from_value(v).map_err(|e| format!("вариант: {e}"))?;
-        if b.scenes.is_empty() {
-            return Err("в варианте нет сцен".into());
-        }
-        Ok(b.scenes)
-    } else {
-        let s: Scene = serde_json::from_value(v).map_err(|e| format!("сцена: {e}"))?;
-        Ok(vec![s])
-    }
-}
-
-fn install_fonts(ctx: &egui::Context) {
-    const REGULAR: &[&str] = &[
-        "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
-        "/System/Library/Fonts/Supplemental/STIXTwoText.ttf",
-        "/System/Library/Fonts/Supplemental/STIXGeneral.otf",
-        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
-        "/System/Library/Fonts/Geneva.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-        "C:\\Windows\\Fonts\\times.ttf",
-    ];
-    const BOLD: &[&str] = &[
-        "/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf",
-        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
-        "C:\\Windows\\Fonts\\timesbd.ttf",
-    ];
-    let mut fonts = egui::FontDefinitions::default();
-    let mut reg = Vec::new();
-    for (i, p) in REGULAR.iter().enumerate() {
-        if let Ok(b) = std::fs::read(p) {
-            let n = format!("sysreg{i}");
-            fonts
-                .font_data
-                .insert(n.clone(), egui::FontData::from_owned(b).into());
-            reg.push(n);
-        }
-    }
-    let mut bold = Vec::new();
-    for (i, p) in BOLD.iter().enumerate() {
-        if let Ok(b) = std::fs::read(p) {
-            let n = format!("sysbold{i}");
-            fonts
-                .font_data
-                .insert(n.clone(), egui::FontData::from_owned(b).into());
-            bold.push(n);
-        }
-    }
-    if bold.is_empty() {
-        bold = reg.clone();
-    }
-    for fam in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        if let Some(list) = fonts.families.get_mut(&fam) {
-            for n in &reg {
-                list.push(n.clone());
-            }
-        }
-    }
-    let mut bf = bold;
-    bf.extend(reg.iter().cloned());
-    fonts
-        .families
-        .insert(egui::FontFamily::Name(std::sync::Arc::from("bpbold")), bf);
-    ctx.set_fonts(fonts);
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -184,7 +92,7 @@ impl Default for Persist {
             pan: [0.0, 0.0],
             auto: false,
             show_proof: false,
-            show_tasks: false,
+            show_tasks: true,
         }
     }
 }
@@ -211,12 +119,13 @@ struct App {
     show_about: bool,
     native: Option<menu::NativeMenu>,
     menu_sig: String,
+    search: String,
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext) -> Self {
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
-        install_fonts(&cc.egui_ctx);
+        theme::setup(&cc.egui_ctx);
         let p: Persist = cc
             .storage
             .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
@@ -237,8 +146,27 @@ impl App {
             show_about: false,
             native: None,
             menu_sig: String::new(),
+            search: String::new(),
         };
         app.rebuild();
+        app.show_proof = app.p.show_proof;
+        if let Some(path) = std::env::args_os()
+            .nth(1)
+            .map(std::path::PathBuf::from)
+            .filter(|p| {
+                p.extension()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|s| s.eq_ignore_ascii_case("json"))
+            })
+        {
+            match std::fs::read_to_string(path)
+                .map_err(|e| e.to_string())
+                .and_then(|t| parse_any(&t))
+            {
+                Ok(list) => app.install(list),
+                Err(e) => app.msg = Some(format!("Ошибка открытия JSON: {e}")),
+            }
+        }
 
         // macOS: меню можно подключить сразу
         #[cfg(target_os = "macos")]
@@ -356,14 +284,18 @@ impl App {
             let mut all: Vec<Scene> = Vec::new();
             let mut err = String::new();
             for p in paths {
-                if let Ok(t) = std::fs::read_to_string(&p) {
-                    match parse_any(&t) {
-                        Ok(mut v) => all.append(&mut v),
-                        Err(e) => err = format!("{}: {e}", p.display()),
+                match std::fs::read_to_string(&p)
+                    .map_err(|e| e.to_string())
+                    .and_then(|t| parse_any(&t))
+                {
+                    Ok(mut v) => all.append(&mut v),
+                    Err(e) => {
+                        err = format!("{}: {e}", p.display());
+                        break;
                     }
                 }
             }
-            if !all.is_empty() {
+            if !all.is_empty() && err.is_empty() {
                 self.install(all);
             } else {
                 self.msg = Some(format!("Ошибка: {err}"));
@@ -455,11 +387,19 @@ impl App {
         {
             let bundle = Bundle {
                 name: Some("EMG · вариант".into()),
-                scenes: self.scenes.clone(),
+                scenes: if self.scenes.len() > self.n_builtin {
+                    self.scenes[self.n_builtin..].to_vec()
+                } else {
+                    self.scenes.clone()
+                },
             };
             self.msg = Some(match serde_json::to_string_pretty(&bundle) {
                 Ok(s) => match std::fs::write(&path, s) {
-                    Ok(_) => format!("Вариант ({} задач): {}", self.scenes.len(), path.display()),
+                    Ok(_) => format!(
+                        "Вариант ({} задач): {}",
+                        bundle.scenes.len(),
+                        path.display()
+                    ),
                     Err(e) => format!("Ошибка записи: {e}"),
                 },
                 Err(e) => format!("Ошибка сериализации: {e}"),
@@ -499,6 +439,11 @@ impl App {
         if let Some(proof) = &sc.proof {
             tex.push_str("\\section*{Решение}\n");
             tex.push_str(&convert_proof_to_latex(proof));
+            tex.push_str("\n\n");
+        }
+        if let Some(t) = sc.answer_text.as_deref() {
+            tex.push_str("\\section*{Ответ к условию}\n");
+            tex.push_str(&latex::to_tex(t));
             tex.push_str("\n\n");
         }
         if !rows.is_empty() {
@@ -640,238 +585,6 @@ impl App {
             }
         }
     }
-
-    fn reading_view(&self, ctx: &egui::Context, sc: &Scene, rows: &[geom::Row]) {
-        let ink = Color32::from_rgb(217, 237, 255);
-        let ink_soft = Color32::from_rgb(188, 217, 242);
-        let muted = C_MUTED;
-        let cyan = Color32::from_rgb(127, 216, 255);
-        let math = Color32::from_rgb(158, 224, 255);
-        let head = C_AMBER;
-        let red_l = Color32::from_rgb(255, 141, 153);
-        let bold_fam = egui::FontFamily::Name(std::sync::Arc::from("bpbold"));
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(Color32::from_rgb(10, 24, 48)))
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("reading")
-                    .auto_shrink([false; 2])
-                    .show(ui, |ui| {
-                        let avail = ui.available_width();
-                        let col = avail.min(780.0);
-                        let margin = ((avail - col) / 2.0).max(16.0);
-                        ui.add_space(20.0);
-                        ui.horizontal(|ui| {
-                            ui.add_space(margin);
-                            ui.vertical(|ui| {
-                                ui.set_width(col);
-                                ui.spacing_mut().item_spacing = egui::vec2(8.0, 7.0);
-                                ui.vertical_centered(|ui| {
-                                    ui.label(
-                                        RichText::new(latex::to_unicode(&sc.title))
-                                            .size(19.0)
-                                            .family(bold_fam.clone())
-                                            .color(Color32::from_rgb(232, 244, 255)),
-                                    );
-                                    ui.label(
-                                        RichText::new("решение · BluePrint Studio")
-                                            .size(11.0)
-                                            .color(muted),
-                                    );
-                                });
-                                ui.add_space(10.0);
-                                if let Some(problem) = &sc.problem {
-                                    egui::Frame::new()
-                                        .fill(Color32::from_rgb(13, 30, 54))
-                                        .stroke(egui::Stroke::new(
-                                            1.0_f32,
-                                            Color32::from_rgb(43, 93, 143),
-                                        ))
-                                        .inner_margin(egui::Margin {
-                                            left: 14,
-                                            right: 14,
-                                            top: 12,
-                                            bottom: 12,
-                                        })
-                                        .show(ui, |ui| {
-                                            ui.set_width(col - 28.0);
-                                            ui.label(
-                                                RichText::new("УСЛОВИЕ")
-                                                    .size(11.0)
-                                                    .color(cyan)
-                                                    .family(bold_fam.clone()),
-                                            );
-                                            for line in problem.split('\n') {
-                                                if line.trim().is_empty() {
-                                                    continue;
-                                                }
-                                                ui.label(latex::rich_job(
-                                                    line, 14.0, ink_soft, math, &bold_fam,
-                                                ));
-                                            }
-                                        });
-                                    ui.add_space(6.0);
-                                }
-                                if let Some(proof) = &sc.proof {
-                                    for b in latex::blocks(proof) {
-                                        match b {
-                                            latex::Block::Gap => {
-                                                ui.add_space(4.0);
-                                            }
-                                            latex::Block::Heading(h) => {
-                                                ui.add_space(8.0);
-                                                ui.label(latex::rich_job(
-                                                    &h, 15.0, head, math, &bold_fam,
-                                                ));
-                                            }
-                                            latex::Block::Math(m) => {
-                                                ui.add_space(3.0);
-                                                let bx = mathtex::layout_math(ctx, &m, 17.0);
-                                                ui.vertical_centered(|ui| {
-                                                    let (r, _) = ui.allocate_exact_size(
-                                                        egui::vec2(
-                                                            bx.w.min(col - 8.0),
-                                                            bx.a + bx.d + 8.0,
-                                                        ),
-                                                        egui::Sense::hover(),
-                                                    );
-                                                    let base = egui::Pos2::new(
-                                                        r.left(),
-                                                        r.top() + 4.0 + bx.a,
-                                                    );
-                                                    mathtex::paint_box(
-                                                        ui.painter(),
-                                                        ctx,
-                                                        base,
-                                                        &bx,
-                                                        math,
-                                                    );
-                                                });
-                                                ui.add_space(3.0);
-                                            }
-                                            latex::Block::Para(p) => {
-                                                ui.label(latex::rich_job(
-                                                    &p, 14.0, ink, math, &bold_fam,
-                                                ));
-                                            }
-                                            latex::Block::Table(trows) => {
-                                                ui.add_space(4.0);
-                                                egui::Grid::new("proof_table")
-                                                    .striped(true)
-                                                    .spacing([18.0, 6.0])
-                                                    .show(ui, |ui| {
-                                                        for (ri, row) in trows.iter().enumerate() {
-                                                            for cell in row {
-                                                                let c = if ri == 0 {
-                                                                    cyan
-                                                                } else {
-                                                                    ink_soft
-                                                                };
-                                                                ui.label(latex::rich_job(
-                                                                    cell, 12.5, c, math, &bold_fam,
-                                                                ));
-                                                            }
-                                                            ui.end_row();
-                                                        }
-                                                    });
-                                                ui.add_space(4.0);
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    ui.label(
-                                        RichText::new("Решение не приложено.")
-                                            .size(14.0)
-                                            .color(muted),
-                                    );
-                                }
-                                if let Some(ans) = rows.iter().find(|r| r.answer) {
-                                    ui.add_space(8.0);
-                                    egui::Frame::new()
-                                        .fill(Color32::from_rgb(40, 17, 25))
-                                        .stroke(egui::Stroke::new(
-                                            1.5_f32,
-                                            Color32::from_rgb(255, 84, 104),
-                                        ))
-                                        .inner_margin(egui::Margin {
-                                            left: 14,
-                                            right: 14,
-                                            top: 10,
-                                            bottom: 10,
-                                        })
-                                        .show(ui, |ui| {
-                                            ui.set_width(col - 31.0);
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.label(
-                                                    RichText::new("ОТВЕТ:")
-                                                        .size(15.0)
-                                                        .color(red_l)
-                                                        .family(bold_fam.clone()),
-                                                );
-                                                ui.label(
-                                                    RichText::new(ans.exact.clone())
-                                                        .size(17.0)
-                                                        .color(red_l)
-                                                        .family(bold_fam.clone()),
-                                                );
-                                                ui.label(
-                                                    RichText::new(ans.approx.clone())
-                                                        .size(12.0)
-                                                        .color(muted),
-                                                );
-                                            });
-                                        });
-                                }
-                                ui.add_space(12.0);
-                                ui.label(
-                                    RichText::new("Вычисления")
-                                        .size(15.0)
-                                        .color(Color32::from_rgb(191, 226, 255))
-                                        .family(bold_fam.clone()),
-                                );
-                                for row in rows {
-                                    ui.horizontal(|ui| {
-                                        let nm = if row.answer {
-                                            format!("★ {}", row.name)
-                                        } else {
-                                            row.name.clone()
-                                        };
-                                        ui.label(latex::rich_job(
-                                            &nm, 13.0, ink_soft, math, &bold_fam,
-                                        ));
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                ui.monospace(
-                                                    RichText::new(row.approx.clone())
-                                                        .size(11.0)
-                                                        .color(muted),
-                                                );
-                                                let c = if row.answer { red_l } else { cyan };
-                                                ui.label(
-                                                    RichText::new(row.exact.clone())
-                                                        .size(14.0)
-                                                        .color(c),
-                                                );
-                                            },
-                                        );
-                                    });
-                                }
-                                ui.add_space(10.0);
-                                ui.vertical_centered(|ui| {
-                                    ui.label(
-                                        RichText::new("Esc — вернуться к чертежу")
-                                            .size(11.0)
-                                            .color(muted),
-                                    );
-                                });
-                                ui.add_space(26.0);
-                            });
-                            ui.add_space(margin);
-                        });
-                    });
-            });
-    }
 }
 
 fn convert_proof_to_latex(proof: &str) -> String {
@@ -961,10 +674,17 @@ impl eframe::App for App {
         let events = ctx.input(|i| i.events.clone());
         let mut zoom_key = 0.0f32;
         for ev in events {
+            if ctx.wants_keyboard_input() {
+                break;
+            }
             match ev {
                 egui::Event::Paste(t) => {
                     let t = t.trim().to_string();
-                    if t.starts_with('{') || t.starts_with('[') {
+                    if t.starts_with('{')
+                        || t.starts_with('[')
+                        || t.starts_with("```")
+                        || t.starts_with('\u{feff}')
+                    {
                         match parse_any(&t) {
                             Ok(list) => self.install(list),
                             Err(e) => self.msg = Some(format!("Ошибка: {e}")),
@@ -993,9 +713,11 @@ impl eframe::App for App {
                         Ok(mut v) => all.append(&mut v),
                         Err(e) => err = e,
                     }
+                } else {
+                    err = "Не удалось прочитать файл".into();
                 }
             }
-            if !all.is_empty() {
+            if !all.is_empty() && err.is_empty() {
                 self.install(all);
             } else if !err.is_empty() {
                 self.msg = Some(format!("Ошибка: {err}"));
@@ -1095,15 +817,13 @@ impl eframe::App for App {
         for id in menu_ids {
             self.on_menu(&id, ctx, &rows);
         }
-        self.show_proof = self.p.show_proof;
 
         let titles: Vec<String> = self.scenes.iter().map(|s| s.title.clone()).collect();
         let view_names: Vec<String> = sc.views.iter().map(|v| v.name.clone()).collect();
         let n_all = titles.len();
         let n_built = self.n_builtin;
         let cur_i = self.p.cur;
-        let (g_lo, g_hi) = self.group_bounds();
-        let in_examples = cur_i < n_built;
+
         let has_lib = n_all > n_built;
 
         /* --- синхронизация нативного меню --- */
@@ -1296,261 +1016,273 @@ impl eframe::App for App {
             });
         }
 
-        /* ================= ТУЛБАР ================= */
-        egui::TopBottomPanel::top("bar").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .button("◀")
-                    .on_hover_text("Предыдущая задача (⇧T)")
-                    .clicked()
-                {
-                    self.next(true);
-                }
-                ui.label(
-                    RichText::new(format!("{} / {}", cur_i - g_lo + 1, g_hi - g_lo))
-                        .size(12.0)
-                        .color(C_ACCENT),
-                );
-                if ui
-                    .button("▶")
-                    .on_hover_text("Следующая задача (T)")
-                    .clicked()
-                {
-                    self.next(false);
-                }
-                ui.separator();
-                egui::ComboBox::from_id_salt("group")
-                    .selected_text(if in_examples {
-                        "Примеры"
-                    } else {
-                        "Мой вариант"
-                    })
-                    .width(120.0)
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(in_examples, format!("Примеры ({n_built})"))
-                            .clicked()
-                        {
-                            self.goto(0);
-                        }
-                        ui.add_enabled_ui(has_lib, |ui| {
-                            if ui
-                                .selectable_label(
-                                    !in_examples,
-                                    format!("Мой вариант ({})", n_all - n_built),
-                                )
-                                .clicked()
-                            {
-                                self.goto(n_built);
-                            }
-                        });
-                    });
-                egui::ComboBox::from_id_salt("task")
-                    .selected_text(titles.get(cur_i).cloned().unwrap_or_default())
-                    .width(250.0)
-                    .height(420.0)
-                    .show_ui(ui, |ui| {
-                        for i in g_lo..g_hi {
-                            if ui.selectable_label(cur_i == i, &titles[i]).clicked() {
-                                self.goto(i);
-                            }
-                        }
-                    });
-                ui.separator();
-                if ui
-                    .selectable_label(self.p.show_tasks, "☰ Задачи")
-                    .on_hover_text("Панель-навигатор (L)")
-                    .clicked()
-                {
-                    self.p.show_tasks = !self.p.show_tasks;
-                }
-                if ui.button("⟲ вид").clicked() {
-                    self.reset_view();
-                }
-                if mode3d {
-                    ui.toggle_value(&mut self.p.auto, "▶ авто");
-                    for vdef in sc.views.iter() {
-                        if ui.button(&vdef.name).clicked() {
-                            self.p.rot = geom::mat_yaw_pitch(vdef.yaw, vdef.pitch);
-                        }
-                    }
-                }
-                ui.separator();
-                if ui.selectable_label(self.show_proof, "Решение").clicked() {
-                    self.show_proof = !self.show_proof;
-                }
-                if let Some(m) = &self.msg {
-                    ui.separator();
-                    ui.label(RichText::new(m).size(11.0).color(C_ACCENT));
-                }
-            });
-        });
-
-        /* ================= НАВИГАТОР СЛЕВА ================= */
         if self.p.show_tasks {
-            egui::SidePanel::left("tasks").default_width(250.0).resizable(true).show(ctx, |ui| {
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.heading("Задачи");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("✕").clicked() { self.p.show_tasks = false; }
-                    });
-                });
-                ui.separator();
-                egui::ScrollArea::vertical().id_salt("tasks_scroll").show(ui, |ui| {
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(format!("ПРИМЕРЫ · {n_built}")).size(10.0).color(C_MUTED));
-                    ui.add_space(2.0);
-                    for i in 0..n_built {
-                        if ui.selectable_label(cur_i == i, &titles[i])
-                            .on_hover_text(&titles[i]).clicked() { self.goto(i); }
+            use desk::Action::*;
+            match desk::sidebar(ctx, &titles, n_built, cur_i, &mut self.search) {
+                Some(Go(i)) => self.goto(i),
+                Some(Open) => {
+                    self.search.clear();
+                    self.open_files()
+                }
+                Some(Save) => self.export_variant(),
+                Some(Hide) => self.p.show_tasks = false,
+                Some(Help) => self.show_help = true,
+                Some(About) => self.show_about = true,
+                None => {}
+            }
+        }
+        if let Some(back) = desk::bar(ctx, &sc.title, &mut self.p.show_tasks, &mut self.show_proof)
+        {
+            self.next(back);
+        }
+        if let Some(msg) = self.msg.clone() {
+            egui::TopBottomPanel::bottom("notice").show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("×").clicked() {
+                        self.msg = None;
                     }
-                    if has_lib {
-                        ui.add_space(8.0);
-                        ui.separator();
-                        ui.add_space(4.0);
-                        ui.label(RichText::new(format!("МОЙ ВАРИАНТ · {}", n_all - n_built))
-                            .size(10.0).color(C_AMBER));
-                        ui.add_space(2.0);
-                        for i in n_built..n_all {
-                            if ui.selectable_label(cur_i == i, &titles[i])
-                                .on_hover_text(&titles[i]).clicked() { self.goto(i); }
-                        }
-                    } else {
-                        ui.add_space(10.0);
-                        ui.label(RichText::new("Загрузите вариант:\nФайл → Открыть JSON…\nили ⌘V / drag&drop")
-                            .size(11.0).color(C_MUTED));
-                    }
-                    ui.add_space(12.0);
+                    ui.colored_label(theme::SOFT, msg);
                 });
             });
         }
-
-        /* ================= ПРАВАЯ ПАНЕЛЬ ================= */
-        egui::SidePanel::right("side")
-            .default_width(390.0)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("side_scroll")
-                    .show(ui, |ui| {
-                        ui.heading("Параметры");
-                        for prm in &sc.params {
-                            let v = self.p.params.entry(prm.id.clone()).or_insert(prm.default);
-                            ui.add(
-                                egui::Slider::new(v, prm.min..=prm.max)
-                                    .step_by(prm.step)
-                                    .text(prm.name.as_deref().unwrap_or(&prm.id)),
-                            );
-                        }
-                        if !snaps.is_empty() {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(RichText::new("скан:").size(12.0).color(C_MUTED));
-                                for (pid, val) in &snaps {
-                                    let label = crate::exact::Ex::from_f64(*val)
-                                        .map(|e| e.pretty())
-                                        .unwrap_or_else(|| format!("{val:.3}"));
-                                    if ui.button(format!("{pid} = {label}")).clicked() {
-                                        self.p.params.insert(pid.clone(), *val);
+        if !self.show_proof {
+            egui::SidePanel::right("inspect")
+                .default_width(340.)
+                .width_range(268.0..=440.)
+                .show_separator_line(false)
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::BG)
+                        .inner_margin(egui::Margin {
+                            left: 8,
+                            right: 16,
+                            top: 2,
+                            bottom: 16,
+                        }),
+                )
+                .show(ctx, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt(("inspector", cur_i))
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 10.;
+                            if !sc.params.is_empty() {
+                                theme::card().show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        theme::heading(ui, "Параметры", 16.);
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if ui.small_button("Сбросить").clicked() {
+                                                    self.reset_params()
+                                                }
+                                            },
+                                        );
+                                    });
+                                    for prm in &sc.params {
+                                        let v = self
+                                            .p
+                                            .params
+                                            .entry(prm.id.clone())
+                                            .or_insert(prm.default);
+                                        ui.label(
+                                            RichText::new(prm.name.as_deref().unwrap_or(&prm.id))
+                                                .size(13.)
+                                                .color(theme::SOFT),
+                                        );
+                                        ui.spacing_mut().slider_width =
+                                            (ui.available_width() - 77.).max(60.);
+                                        ui.add(
+                                            egui::Slider::new(v, prm.min..=prm.max)
+                                                .step_by(prm.step),
+                                        );
                                     }
+                                    if !snaps.is_empty() {
+                                        ui.horizontal_wrapped(|ui| {
+                                            for (pid, val) in &snaps {
+                                                let label = exact::Ex::from_f64(*val)
+                                                    .map(|e| e.pretty())
+                                                    .unwrap_or_else(|| format!("{val:.3}"));
+                                                if ui.button(format!("{pid} = {label}")).clicked() {
+                                                    self.p.params.insert(pid.clone(), *val);
+                                                }
+                                            }
+                                        });
+                                    }
+                                });
+                            }
+                            if !sc.layers.is_empty() {
+                                theme::card().show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    theme::heading(ui, "Слои", 16.);
+                                    ui.spacing_mut().item_spacing.y = 4.;
+                                    for l in &sc.layers {
+                                        ui.checkbox(
+                                            self.p.layers.entry(l.id.clone()).or_insert(l.on),
+                                            &l.name,
+                                        );
+                                    }
+                                });
+                            }
+                            self.hl.clear();
+                            if !rows.is_empty() {
+                                theme::card().show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    theme::heading(ui, "Вычисления", 16.);
+                                    for row in &rows {
+                                        let resp = ui
+                                            .horizontal_wrapped(|ui| {
+                                                ui.label(RichText::new(&row.name).size(13.));
+                                                if row.exact != "—" {
+                                                    ui.colored_label(
+                                                        if row.answer {
+                                                            theme::GREEN
+                                                        } else {
+                                                            theme::INK
+                                                        },
+                                                        &row.exact,
+                                                    );
+                                                }
+                                                ui.label(
+                                                    RichText::new(&row.approx)
+                                                        .color(theme::SOFT)
+                                                        .size(12.),
+                                                );
+                                            })
+                                            .response;
+                                        if resp.contains_pointer() {
+                                            self.hl = row.hl.clone();
+                                        }
+                                    }
+                                });
+                            }
+                            desk::answer_card(ui, &sc, &rows);
+                        });
+                });
+            egui::TopBottomPanel::top("views")
+                .show_separator_line(false)
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::BG)
+                        .inner_margin(egui::Margin {
+                            left: 18,
+                            right: 6,
+                            top: 2,
+                            bottom: 10,
+                        }),
+                )
+                .show(ctx, |ui| {
+                    if let Some(s) = &sc.problem {
+                        theme::card().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            egui::ScrollArea::vertical()
+                                .max_height((ctx.screen_rect().height() * 0.22).max(85.))
+                                .id_salt(("statement", cur_i))
+                                .show(ui, |ui| {
+                                    formula::article(ui, s, 14.);
+                                });
+                        });
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Сбросить вид").clicked() {
+                            self.reset_view();
+                        }
+                        if mode3d {
+                            ui.toggle_value(&mut self.p.auto, "Вращение");
+                            for v in &sc.views {
+                                if ui.button(&v.name).clicked() {
+                                    self.p.rot = geom::mat_yaw_pitch(v.yaw, v.pitch);
                                 }
-                            });
-                        }
-                        ui.separator();
-                        ui.heading("Слои");
-                        for (i, l) in sc.layers.iter().enumerate() {
-                            let on = self.p.layers.entry(l.id.clone()).or_insert(l.on);
-                            ui.checkbox(on, format!("{}  [{}]", l.name, i + 1));
-                        }
-                        ui.separator();
-                        ui.heading("Вычисления");
-                        let mut new_hl: Option<Vec<String>> = None;
-                        for row in &rows {
-                            let color = if row.answer {
-                                Color32::from_rgb(255, 141, 153)
-                            } else {
-                                Color32::from_rgb(127, 216, 255)
-                            };
-                            let resp = ui
-                                .horizontal(|ui| {
-                                    let name = if row.answer {
-                                        format!("★ {}", row.name)
-                                    } else {
-                                        row.name.clone()
-                                    };
-                                    ui.label(RichText::new(name).size(13.0));
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            ui.monospace(
-                                                RichText::new(&row.approx)
-                                                    .size(11.0)
-                                                    .color(C_MUTED),
-                                            );
-                                            ui.label(
-                                                RichText::new(&row.exact).size(15.0).color(color),
-                                            );
-                                        },
-                                    );
-                                })
-                                .response;
-                            if resp.hovered() {
-                                new_hl = Some(row.hl.clone());
                             }
                         }
-                        self.hl = new_hl.unwrap_or_default();
+                        ui.label(
+                            RichText::new(format!("{:.0} %", self.p.zoom * 100.))
+                                .color(theme::SOFT)
+                                .size(12.),
+                        );
                     });
-            });
-
+                });
+        }
         /* ================= ЦЕНТР ================= */
         let mut canvas = self.canvas;
         let mut rot = self.p.rot;
         let mut pan = self.p.pan;
         let mut zoom = self.p.zoom;
         if self.show_proof {
-            self.reading_view(ctx, &sc, &rows);
+            desk::reading(ctx, &sc, &rows);
         } else {
             let prims = &self.prims;
             egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(Color32::from_rgb(10, 24, 48)))
+                .frame(egui::Frame::new().fill(theme::BG))
                 .show(ctx, |ui| {
-                    let (resp, painter) = ui.allocate_painter(ui.available_size(),
-                        egui::Sense::click_and_drag());
+                    let area = ui
+                        .max_rect()
+                        .shrink2(egui::vec2(12., 9.))
+                        .translate(egui::vec2(6., -7.));
+                    let resp = ui.allocate_rect(area, egui::Sense::click_and_drag());
+                    let painter = ui.painter_at(area);
+                    painter.rect_filled(area, 13, theme::PANEL);
+
                     let rect = resp.rect;
 
                     if resp.clicked_by(egui::PointerButton::Primary) {
                         if let Some(m) = ctx.input(|i| i.pointer.interact_pos()) {
                             let local = [m.x - rect.left(), m.y - rect.top()];
-                            let hit = handles.iter()
-                                .map(|(id, p)| (id.clone(),
-                                    ((p[0]-local[0]).powi(2) + (p[1]-local[1]).powi(2)).sqrt()))
+                            let hit = handles
+                                .iter()
+                                .map(|(id, p)| {
+                                    (
+                                        id.clone(),
+                                        ((p[0] - local[0]).powi(2) + (p[1] - local[1]).powi(2))
+                                            .sqrt(),
+                                    )
+                                })
                                 .filter(|(_, d)| *d < 14.0)
                                 .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
                             if let Some((id, _)) = hit {
-                                let v0 = View { rot: self.p.rot, zoom: self.p.zoom, pan: self.p.pan,
-                                                fit_lock: Some(cur_fit) };
+                                let v0 = View {
+                                    rot: self.p.rot,
+                                    zoom: self.p.zoom,
+                                    pan: self.p.pan,
+                                    fit_lock: Some(cur_fit),
+                                };
                                 let mut grads = Vec::new();
                                 for prm in &sc.params {
-                                    let base = self.p.params.get(&prm.id).copied().unwrap_or(prm.default);
+                                    let base =
+                                        self.p.params.get(&prm.id).copied().unwrap_or(prm.default);
                                     let eps = prm.step.max(1e-4) * 0.5;
                                     let mut pp = self.p.params.clone();
                                     pp.insert(prm.id.clone(), (base + eps).clamp(prm.min, prm.max));
-                                    if let Some((scr2, _, _)) = geom::probe(&sc, &pp, &v0, self.canvas) {
+                                    if let Some((scr2, _, _)) =
+                                        geom::probe(&sc, &pp, &v0, self.canvas)
+                                    {
                                         if let (Some(p0), Some(p1)) = (
                                             handles.iter().find(|(k, _)| *k == id).map(|(_, p)| *p),
-                                            scr2.get(&id).copied())
-                                        {
-                                            let g = [(p1[0]-p0[0])/eps as f32, (p1[1]-p0[1])/eps as f32];
-                                            if g[0]*g[0] + g[1]*g[1] > 1e-6 { grads.push((prm.id.clone(), g)); }
+                                            scr2.get(&id).copied(),
+                                        ) {
+                                            let g = [
+                                                (p1[0] - p0[0]) / eps as f32,
+                                                (p1[1] - p0[1]) / eps as f32,
+                                            ];
+                                            if g[0] * g[0] + g[1] * g[1] > 1e-6 {
+                                                grads.push((prm.id.clone(), g));
+                                            }
                                         }
                                     }
                                 }
                                 if !grads.is_empty() {
-                                    self.grab = Some(Grab { point: id, grads, fit: cur_fit });
+                                    self.grab = Some(Grab {
+                                        point: id,
+                                        grads,
+                                        fit: cur_fit,
+                                    });
                                 }
                             }
                         }
                     }
-                    if resp.drag_stopped_by(egui::PointerButton::Primary) || !resp.is_pointer_button_down_on() {
+                    if resp.drag_stopped_by(egui::PointerButton::Primary)
+                        || !resp.is_pointer_button_down_on()
+                    {
                         self.grab = None;
                     }
 
@@ -1559,9 +1291,11 @@ impl eframe::App for App {
                         if let Some(g) = &self.grab {
                             let mut best: Option<(String, f64, f32)> = None;
                             for (pid, gr) in &g.grads {
-                                let len2 = gr[0]*gr[0] + gr[1]*gr[1];
-                                if len2 < 1e-6 { continue; }
-                                let dot = d.x*gr[0] + d.y*gr[1];
+                                let len2 = gr[0] * gr[0] + gr[1] * gr[1];
+                                if len2 < 1e-6 {
+                                    continue;
+                                }
+                                let dot = d.x * gr[0] + d.y * gr[1];
                                 let score = dot.abs() / len2.sqrt();
                                 if best.as_ref().map(|(_, _, s)| score > *s).unwrap_or(true) {
                                     best = Some((pid.clone(), (dot / len2) as f64, score));
@@ -1569,7 +1303,8 @@ impl eframe::App for App {
                             }
                             if let Some((pid, delta, _)) = best {
                                 if let Some(prm) = sc.params.iter().find(|p| p.id == pid) {
-                                    let cur = self.p.params.get(&pid).copied().unwrap_or(prm.default);
+                                    let cur =
+                                        self.p.params.get(&pid).copied().unwrap_or(prm.default);
                                     let nv = (cur + delta).clamp(prm.min, prm.max);
                                     self.p.params.insert(pid, nv);
                                 }
@@ -1580,7 +1315,8 @@ impl eframe::App for App {
                         } else if mode3d {
                             let t = geom::mat_mul(
                                 &geom::mat_rot_x(((d.y * 0.4) as f64).to_radians()),
-                                &geom::mat_rot_y(((d.x * 0.4) as f64).to_radians()));
+                                &geom::mat_rot_y(((d.x * 0.4) as f64).to_radians()),
+                            );
                             rot = geom::mat_mul(&t, &rot);
                         } else {
                             pan[0] += d.x;
@@ -1606,25 +1342,29 @@ impl eframe::App for App {
                         }
                     }
                     paint::grid(&painter, rect);
-                    for pr in prims { paint::draw(&painter, rect.min, pr); }
+                    for pr in prims {
+                        paint::draw(&painter, rect.min, pr);
+                    }
                     for (id, p) in &handles {
                         let pos = rect.min + egui::vec2(p[0], p[1]);
                         let active = self.grab.as_ref().map(|g| g.point == *id).unwrap_or(false);
-                        let hovered = ctx.input(|i| i.pointer.hover_pos())
-                            .map(|m| (m - pos).length() < 14.0).unwrap_or(false);
+                        let hovered = ctx
+                            .input(|i| i.pointer.hover_pos())
+                            .map(|m| (m - pos).length() < 14.0)
+                            .unwrap_or(false);
                         if active || hovered {
-                            painter.circle_stroke(pos, 11.0, egui::Stroke::new(2.0, C_AMBER));
+                            painter.circle_stroke(pos, 11.0, egui::Stroke::new(2.0_f32, C_AMBER));
                         }
                     }
                     if let Some(e) = &geom_err {
-                        painter.text(rect.left_bottom() + egui::vec2(14.0, -16.0),
-                            egui::Align2::LEFT_CENTER, e, egui::FontId::proportional(13.0),
-                            Color32::from_rgb(255, 84, 104));
+                        painter.text(
+                            rect.left_bottom() + egui::vec2(14.0, -16.0),
+                            egui::Align2::LEFT_CENTER,
+                            e,
+                            egui::FontId::proportional(13.0),
+                            Color32::from_rgb(255, 84, 104),
+                        );
                     }
-                    painter.text(rect.left_top() + egui::vec2(14.0, 14.0), egui::Align2::LEFT_CENTER,
-                        if mode3d { "вершина — тянуть · ЛКМ — вращение · ПКМ — панорама · колесо — масштаб · L — задачи · S — решение" }
-                        else { "вершина — тянуть · ЛКМ — панорама · колесо — масштаб · L — задачи · S — решение" },
-                        egui::FontId::proportional(11.0), C_MUTED);
                     canvas = (rect.width(), rect.height());
                 });
         }
@@ -1680,9 +1420,12 @@ impl eframe::App for App {
                     ui.set_min_width(320.0);
                     ui.heading("EMG");
                     ui.label(
-                        RichText::new("EGE Math Guide · версия 0.5.0")
-                            .size(12.0)
-                            .color(C_MUTED),
+                        RichText::new(concat!(
+                            "EGE Math Guide · версия ",
+                            env!("CARGO_PKG_VERSION")
+                        ))
+                        .size(12.0)
+                        .color(C_MUTED),
                     );
                     ui.add_space(8.0);
                     ui.label("Интерактивные чертежи к задачам ЕГЭ по математике.");
@@ -1708,6 +1451,7 @@ fn main() -> eframe::Result<()> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1320.0, 860.0])
+            .with_min_inner_size([920., 600.])
             .with_title(TITLE),
         ..Default::default()
     };

@@ -1,6 +1,4 @@
-//! LaTeX → Unicode + разбор proof на блоки + rich_job + to_tex для экспорта.
-use egui::text::{FontFamily, LayoutJob, TextFormat};
-use egui::Color32;
+//! LaTeX → Unicode + разбор proof на блоки + to_tex для экспорта.
 
 /* ================= LaTeX → Unicode ================= */
 
@@ -447,64 +445,6 @@ pub fn blocks(src: &str) -> Vec<Block> {
         out.push(Block::Table(table));
     }
     out
-}
-
-pub fn rich_job(
-    s: &str,
-    size: f32,
-    color: Color32,
-    math_color: Color32,
-    bold_fam: &FontFamily,
-) -> LayoutJob {
-    let mk = |bold: bool, ital: bool, col: Color32| TextFormat {
-        font_id: egui::FontId::new(
-            size,
-            if bold {
-                bold_fam.clone()
-            } else {
-                FontFamily::Proportional
-            },
-        ),
-        color: col,
-        italics: ital,
-        ..Default::default()
-    };
-    let mut job = LayoutJob::default();
-    let mut rest = s;
-    let (mut bold, mut ital) = (false, false);
-    while !rest.is_empty() {
-        if rest.starts_with("**") {
-            bold = !bold;
-            rest = &rest[2..];
-            continue;
-        }
-        if rest.starts_with('*') {
-            ital = !ital;
-            rest = &rest[1..];
-            continue;
-        }
-        if rest.starts_with('$') {
-            if let Some(end) = rest[1..].find('$') {
-                let m = &rest[1..1 + end];
-                job.append(&to_unicode(m), 0.0, mk(bold, ital, math_color));
-                rest = &rest[2 + end..];
-                continue;
-            }
-        }
-        let cut = rest
-            .char_indices()
-            .find(|(_, c)| *c == '*' || *c == '$')
-            .map(|(i, _)| i)
-            .unwrap_or(rest.len());
-        let cut = if cut == 0 {
-            rest.chars().next().map(|c| c.len_utf8()).unwrap_or(1)
-        } else {
-            cut
-        };
-        job.append(&to_unicode(&rest[..cut]), 0.0, mk(bold, ital, color));
-        rest = &rest[cut..];
-    }
-    job
 }
 
 /* ================= LaTeX → LaTeX-safe (для экспорта в .tex) ================= */

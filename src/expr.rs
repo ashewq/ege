@@ -122,9 +122,13 @@ impl Parser {
                     Ok(Expr::Var(name))
                 }
             }
+            Some(Tok::Ch('+')) => {
+                self.i += 1;
+                self.expr(3)
+            }
             Some(Tok::Ch('-')) => {
                 self.i += 1;
-                Ok(Expr::Neg(Box::new(self.atom()?)))
+                Ok(Expr::Neg(Box::new(self.expr(3)?)))
             }
             Some(Tok::Ch('(')) => {
                 self.i += 1;
@@ -141,7 +145,11 @@ impl Parser {
 }
 
 pub fn parse(s: &str) -> Result<Expr, String> {
-    let mut p = Parser { t: lex(s)?, i: 0 };
+    let t = lex(s)?;
+    if t.len() > 512 {
+        return Err("слишком длинное выражение".into());
+    }
+    let mut p = Parser { t, i: 0 };
     let e = p.expr(0)?;
     if p.i != p.t.len() {
         return Err("лишние символы в выражении".into());
@@ -197,34 +205,58 @@ fn bin(op: char, a: Val, b: Val) -> Result<Val, String> {
 }
 
 pub fn eval(e: &Expr, env: &Env) -> Result<Val, String> {
+    eval_inner(e, env, None)
+}
+
+// Sampling uses floating point only. Pass x directly and use stack space
+// for function arguments instead of allocating two Vecs per evaluation.
+pub fn sample(e: &Expr, env: &Env, x: f64) -> Result<f64, String> {
+    eval_inner(e, env, Some(x)).map(|v| v.f)
+}
+fn eval_inner(e: &Expr, env: &Env, x: Option<f64>) -> Result<Val, String> {
     match e {
-        Expr::Num(v) => Ok(Val::n(*v)),
+        Expr::Num(v) => Ok(if x.is_some() {
+            Val::bare(*v)
+        } else {
+            Val::n(*v)
+        }),
+        Expr::Var(n) if n == "x" && x.is_some() => Ok(Val::bare(x.unwrap_or_default())),
+        Expr::Var(n) if x.is_some() => env
+            .get(n)
+            .map(|v| Val::bare(v.f))
+            .ok_or_else(|| format!("нет переменной '{n}'")),
         Expr::Var(n) => env
             .get(n)
             .copied()
             .ok_or_else(|| format!("нет переменной '{n}'")),
         Expr::Neg(a) => {
-            let v = eval(a, env)?;
+            let v = eval_inner(a, env, x)?;
             Ok(Val {
                 f: -v.f,
                 ex: v.ex.map(|x| x.neg()),
             })
         }
-        Expr::Bin(op, a, b) => bin(*op, eval(a, env)?, eval(b, env)?),
+        Expr::Bin(op, a, b) => bin(*op, eval_inner(a, env, x)?, eval_inner(b, env, x)?),
         Expr::Call(name, args) => {
-            let vs: Vec<Val> = args
-                .iter()
-                .map(|a| eval(a, env))
-                .collect::<Result<_, _>>()?;
-            let fs: Vec<f64> = vs.iter().map(|v| v.f).collect();
+            if args.len() > 3 {
+                return Err(format!("слишком много аргументов у {name}"));
+            }
+            let mut vs = [Val::bare(0.); 3];
+            for (i, arg) in args.iter().enumerate() {
+                vs[i] = eval_inner(arg, env, x)?;
+            }
+            let fs = vs.map(|v| v.f);
+            if fs[..args.len()].iter().any(|v| !v.is_finite()) {
+                return Ok(Val::bare(f64::NAN));
+            }
             let d = std::f64::consts::PI / 180.0;
-            let (f, ex): (f64, Option<Ex>) = match (name.as_str(), vs.len()) {
+            let (f, ex): (f64, Option<Ex>) = match (name.as_str(), args.len()) {
                 ("sqrt", 1) => (fs[0].sqrt(), vs[0].ex.and_then(|x| x.sqrt())),
                 ("abs", 1) => (
                     fs[0].abs(),
                     vs[0].ex.map(|x| if x.val() < 0.0 { x.neg() } else { x }),
                 ),
-                ("sign", 1) => (fs[0].signum(), None),
+                ("sign", 1) => (if fs[0] == 0. { 0. } else { fs[0].signum() }, None),
                 ("floor", 1) => (fs[0].floor(), None),
                 ("ceil", 1) => (fs[0].ceil(), None),
                 ("round", 1) => (fs[0].round(), None),
@@ -234,8 +266,22 @@ pub fn eval(e: &Expr, env: &Env) -> Result<Val, String> {
                 ("sind", 1) => ((fs[0] * d).sin(), None),
                 ("cosd", 1) => ((fs[0] * d).cos(), None),
                 ("tand", 1) => ((fs[0] * d).tan(), None),
-                ("acos", 1) => (fs[0].clamp(-1.0, 1.0).acos(), None),
-                ("asin", 1) => (fs[0].clamp(-1.0, 1.0).asin(), None),
+                ("acos", 1) => (
+                    if fs[0].abs() <= 1. + 8. * f64::EPSILON {
+                        fs[0].clamp(-1., 1.).acos()
+                    } else {
+                        f64::NAN
+                    },
+                    None,
+                ),
+                ("asin", 1) => (
+                    if fs[0].abs() <= 1. + 8. * f64::EPSILON {
+                        fs[0].clamp(-1., 1.).asin()
+                    } else {
+                        f64::NAN
+                    },
+                    None,
+                ),
                 ("atan", 1) => (fs[0].atan(), None),
                 ("atan2", 2) => (fs[0].atan2(fs[1]), None),
                 ("hypot", 2) => (fs[0].hypot(fs[1]), None),
@@ -259,7 +305,35 @@ pub fn eval(e: &Expr, env: &Env) -> Result<Val, String> {
                 ("log", 2) => (fs[0].log(fs[1]), None),
                 _ => return Err(format!("неизвестная функция '{name}'")),
             };
+            if x.is_none()
+                && matches!(name.as_str(), "floor" | "ceil" | "round" | "sign" | "clamp")
+                && f.fract() == 0.
+            {
+                return Ok(Val::n(f));
+            }
             Ok(Val { f, ex })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn precedence_and_domain() {
+        for (src, want) in [
+            ("-2^2", -4.),
+            ("(-2)^2", 4.),
+            ("2^-2", 0.25),
+            ("2^3^2", 512.),
+            ("sign(0)", 0.),
+        ] {
+            let ast = parse(src).unwrap();
+            assert_eq!(eval(&ast, &Env::new()).unwrap().f, want);
+            assert_eq!(sample(&ast, &Env::new(), 0.).unwrap(), want);
+        }
+        assert!(sample(&parse("acos(x)").unwrap(), &Env::new(), 2.)
+            .unwrap()
+            .is_nan());
     }
 }

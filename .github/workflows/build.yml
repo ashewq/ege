@@ -11,8 +11,15 @@ env:
   APP_NAME: EMG
 
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --manifest-path checks/Cargo.toml
+      - run: cargo run --locked --manifest-path checks/Cargo.toml -- --cli tests/larin.json
   # ---------- Нативные сборки ----------
   build:
+    needs: checks
     strategy:
       fail-fast: false
       matrix:

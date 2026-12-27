@@ -1,0 +1,709 @@
+{
+  "passed": 20,
+  "total": 20,
+  "tolerance": 1e-6,
+  "results": [
+    {
+      "name": "№13 · Отбор на отрезке",
+      "params": {},
+      "checks": [
+        {
+          "field": "1 · cosval",
+          "expected": [
+            0.707106781187
+          ],
+          "actual": [
+            0.7071067811865475
+          ],
+          "ok": true
+        },
+        {
+          "field": "3 · nroots",
+          "expected": [
+            2.0
+          ],
+          "actual": [
+            2.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "4 · first",
+          "expected": [
+            19.634954084936
+          ],
+          "actual": [
+            19.634954084936208
+          ],
+          "ok": true
+        },
+        {
+          "field": "5 · last",
+          "expected": [
+            24.347343065321
+          ],
+          "actual": [
+            24.347343065320896
+          ],
+          "ok": true
+        },
+        {
+          "field": "Корни",
+          "expected": [
+            19.634954084936,
+            24.347343065321
+          ],
+          "actual": [
+            19.634954084936208,
+            24.347343065320896
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№13 · Изменение p",
+      "params": {
+        "p": 4.0
+      },
+      "checks": [
+        {
+          "field": "1 · cosval",
+          "expected": [
+            0.5
+          ],
+          "actual": [
+            0.5
+          ],
+          "ok": true
+        },
+        {
+          "field": "3 · nroots",
+          "expected": [
+            2.0
+          ],
+          "actual": [
+            2.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "Корни",
+          "expected": [
+            19.896753472735,
+            24.085543677522
+          ],
+          "actual": [
+            19.89675347273536,
+            24.085543677521745
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№14 · Расстояние до плоскости",
+      "params": {},
+      "checks": [
+        {
+          "field": "3 · ratio",
+          "expected": [
+            0.285714285714
+          ],
+          "actual": [
+            0.2857142857142857
+          ],
+          "ok": true
+        },
+        {
+          "field": "8 · dist",
+          "expected": [
+            0.140028008403
+          ],
+          "actual": [
+            0.14002800840280097
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№14 · Удвоение стороны",
+      "params": {
+        "a": 2.0
+      },
+      "checks": [
+        {
+          "field": "8 · dist",
+          "expected": [
+            0.280056016806
+          ],
+          "actual": [
+            0.28005601680560194
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№15 · Граница и полюс",
+      "params": {},
+      "checks": [
+        {
+          "field": "1 · 0",
+          "expected": [
+            0.0
+          ],
+          "actual": [
+            0.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "2 · border",
+          "expected": [
+            0.5
+          ],
+          "actual": [
+            0.5
+          ],
+          "ok": true
+        },
+        {
+          "field": "3 · pole",
+          "expected": [
+            1.0
+          ],
+          "actual": [
+            1.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "4 · border",
+          "expected": [
+            0.5
+          ],
+          "actual": [
+            0.5
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№15 · Сдвиг границы",
+      "params": {
+        "b": 0.2
+      },
+      "checks": [
+        {
+          "field": "2 · border",
+          "expected": [
+            0.8
+          ],
+          "actual": [
+            0.8
+          ],
+          "ok": true
+        },
+        {
+          "field": "3 · pole",
+          "expected": [
+            1.0
+          ],
+          "actual": [
+            1.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№16 · Ставка и рост вкладов",
+      "params": {},
+      "checks": [
+        {
+          "field": "7 · bt4",
+          "expected": [
+            1.4641
+          ],
+          "actual": [
+            1.4641000000000004
+          ],
+          "ok": true
+        },
+        {
+          "field": "8 · rt4",
+          "expected": [
+            1.542564
+          ],
+          "actual": [
+            1.5425639999999998
+          ],
+          "ok": true
+        },
+        {
+          "field": "11 · diff",
+          "expected": [
+            7.8464
+          ],
+          "actual": [
+            7.846399999999942
+          ],
+          "ok": true
+        },
+        {
+          "field": "13 · rate",
+          "expected": [
+            8.0
+          ],
+          "actual": [
+            8.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№17 · Расстояние до прямой",
+      "params": {},
+      "checks": [
+        {
+          "field": "2 · sn",
+          "expected": [
+            0.8
+          ],
+          "actual": [
+            0.8
+          ],
+          "ok": true
+        },
+        {
+          "field": "5 · d*c",
+          "expected": [
+            6.0
+          ],
+          "actual": [
+            6.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "6 · dist",
+          "expected": [
+            8.0
+          ],
+          "actual": [
+            8.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№17 · Изменение диагонали",
+      "params": {
+        "d": 15.0
+      },
+      "checks": [
+        {
+          "field": "5 · d*c",
+          "expected": [
+            9.0
+          ],
+          "actual": [
+            9.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "6 · dist",
+          "expected": [
+            12.0
+          ],
+          "actual": [
+            12.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№18 · Слева от −3",
+      "params": {
+        "a": -3.0833333333333335
+      },
+      "checks": [
+        {
+          "field": "6 · nroots",
+          "expected": [
+            3.0
+          ],
+          "actual": [
+            3.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "7 · count",
+          "expected": [
+            3.0
+          ],
+          "actual": [
+            3.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№18 · Касание при −3",
+      "params": {
+        "a": -3.0
+      },
+      "checks": [
+        {
+          "field": "6 · nroots",
+          "expected": [
+            2.0
+          ],
+          "actual": [
+            2.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "7 · count",
+          "expected": [
+            2.0
+          ],
+          "actual": [
+            2.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№18 · Справа от −3",
+      "params": {
+        "a": -2.9166666666666665
+      },
+      "checks": [
+        {
+          "field": "6 · nroots",
+          "expected": [
+            3.0
+          ],
+          "actual": [
+            3.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "7 · count",
+          "expected": [
+            3.0
+          ],
+          "actual": [
+            3.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№18 · Слева от −1/12",
+      "params": {
+        "a": -0.16666666666666666
+      },
+      "checks": [
+        {
+          "field": "6 · nroots",
+          "expected": [
+            3.0
+          ],
+          "actual": [
+            3.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "7 · count",
+          "expected": [
+            3.0
+          ],
+          "actual": [
+            3.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№18 · Касание при −1/12",
+      "params": {
+        "a": -0.08333333333333333
+      },
+      "checks": [
+        {
+          "field": "6 · nroots",
+          "expected": [
+            2.0
+          ],
+          "actual": [
+            2.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "7 · count",
+          "expected": [
+            2.0
+          ],
+          "actual": [
+            2.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№18 · Начало промежутка",
+      "params": {
+        "a": 0.0
+      },
+      "checks": [
+        {
+          "field": "6 · nroots",
+          "expected": [
+            2.0
+          ],
+          "actual": [
+            2.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "7 · count",
+          "expected": [
+            2.0
+          ],
+          "actual": [
+            2.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№18 · Внутри промежутка",
+      "params": {
+        "a": 0.4166666666666667
+      },
+      "checks": [
+        {
+          "field": "6 · nroots",
+          "expected": [
+            2.0
+          ],
+          "actual": [
+            2.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "7 · count",
+          "expected": [
+            2.0
+          ],
+          "actual": [
+            2.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№18 · Исключённый конец",
+      "params": {
+        "a": 0.5
+      },
+      "checks": [
+        {
+          "field": "6 · nroots",
+          "expected": [
+            1.0
+          ],
+          "actual": [
+            1.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "7 · count",
+          "expected": [
+            1.0
+          ],
+          "actual": [
+            1.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№18 · Справа от 1/2",
+      "params": {
+        "a": 0.5833333333333334
+      },
+      "checks": [
+        {
+          "field": "6 · nroots",
+          "expected": [
+            1.0
+          ],
+          "actual": [
+            1.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "7 · count",
+          "expected": [
+            1.0
+          ],
+          "actual": [
+            1.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№19 · Пример и максимум",
+      "params": {},
+      "checks": [
+        {
+          "field": "1 · smin",
+          "expected": [
+            6.0
+          ],
+          "actual": [
+            6.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "2 · smax",
+          "expected": [
+            24.0
+          ],
+          "actual": [
+            24.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "3 · (74+75+76)/(4+5+6)",
+          "expected": [
+            15.0
+          ],
+          "actual": [
+            15.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "5 · matches",
+          "expected": [
+            1.0
+          ],
+          "actual": [
+            1.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "6 · maximum",
+          "expected": [
+            46.0
+          ],
+          "actual": [
+            46.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    },
+    {
+      "name": "№19 · Невозможный множитель",
+      "params": {
+        "n": 50.0
+      },
+      "checks": [
+        {
+          "field": "5 · matches",
+          "expected": [
+            0.0
+          ],
+          "actual": [
+            0.0
+          ],
+          "ok": true
+        },
+        {
+          "field": "6 · maximum",
+          "expected": [
+            46.0
+          ],
+          "actual": [
+            46.0
+          ],
+          "ok": true
+        }
+      ],
+      "ok": true,
+      "error": null
+    }
+  ]
+}

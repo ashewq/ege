@@ -113,6 +113,8 @@ pub enum Element {
     },
     Point {
         p: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label_offset: Option<[f32; 2]>,
         layer: String,
         #[serde(default)]
         hl: Vec<String>,
@@ -245,6 +247,9 @@ pub struct Scene {
     pub calcs: Vec<Calc>,
     #[serde(default)]
     pub proof: Option<String>,
+    /// Complete answer to the original task, including non-numeric cases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_text: Option<String>,
 }
 
 /// Вариант целиком: несколько задач в одном файле.
