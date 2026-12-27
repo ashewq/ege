@@ -8,23 +8,22 @@ on:
 
 env:
   BIN: emg
+  APP_NAME: EMG
 
 jobs:
-  # ---------- Нативные сборки ----------
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest          # arm64 (Apple Silicon)
+          - os: macos-latest
             target: aarch64-apple-darwin
-          # - os: macos-13              # x86_64 (Intel)
-          #   target: x86_64-apple-darwin
-          - os: windows-latest        # MSVC
+          - os: windows-latest
             target: x86_64-pc-windows-msvc
-          - os: ubuntu-22.04          # Linux
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -34,7 +33,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            libxkbcommon-dev libssl-dev libgtk-3-dev libfuse2
+            libxkbcommon-dev libssl-dev libgtk-3-dev libfuse2 pkg-config
+
+      - name: Install ImageMagick (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          choco install imagemagick.app -y --no-progress
+          echo "C:\Program Files\ImageMagick-7.1.1-Q16-HDRI" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -44,6 +50,29 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
+      # ---------- подготовка иконки ----------
+      - name: Prepare macOS icon
+        if: startsWith(matrix.os, 'macos') && hashFiles('assets/icon.png') != ''
+        run: |
+          mkdir -p icon.iconset
+          for s in 16 32 128 256 512; do
+            d=$((s*2))
+            sips -z $s $s assets/icon.png --out "icon.iconset/icon_${s}x${s}.png" >/dev/null
+            sips -z $d $d assets/icon.png --out "icon.iconset/icon_${s}x${s}@2x.png" >/dev/null
+          done
+          iconutil -c icns icon.iconset -o assets/icon.icns
+          rm -rf icon.iconset
+          echo "macOS icon ready"
+
+      - name: Prepare Windows icon
+        if: matrix.os == 'windows-latest' && hashFiles('assets/icon.png') != ''
+        shell: pwsh
+        run: |
+          # ImageMagick создаёт multi-size .ico
+          magick assets/icon.png -define icon:auto-resize=256,128,64,48,32,16 assets/icon.ico
+          dir assets\icon.ico
+
+      # ---------- сборка ----------
       - name: Build release
         run: cargo build --release --target ${{ matrix.target }}
 
@@ -51,44 +80,47 @@ jobs:
       - name: Package macOS DMG
         if: startsWith(matrix.os, 'macos')
         run: |
-          APP_NAME="${BIN}.app"
-          DMG_NAME="${BIN}-${{ matrix.target }}.dmg"
+          APP="${APP_NAME}.app"
+          DMG="${APP_NAME}-${{ matrix.target }}.dmg"
+          VERSION="${GITHUB_REF_NAME#v}"
+          case "$VERSION" in v*|""|main|master) VERSION="0.0.0" ;; esac
 
-          # Структура .app
-          mkdir -p "${APP_NAME}/Contents/MacOS"
-          mkdir -p "${APP_NAME}/Contents/Resources"
+          mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
+          cp "target/${{ matrix.target }}/release/${BIN}" "${APP}/Contents/MacOS/${BIN}"
+          cp -r scenes "${APP}/Contents/Resources/"
 
-          # Бинарник
-          cp "target/${{ matrix.target }}/release/${BIN}" "${APP_NAME}/Contents/MacOS/${BIN}"
+          ICON_LINE=""
+          if [ -f "assets/icon.icns" ]; then
+            cp assets/icon.icns "${APP}/Contents/Resources/${BIN}.icns"
+            ICON_LINE="<key>CFBundleIconFile</key><string>${BIN}.icns</string>"
+          fi
 
-          # Сцены
-          cp -r scenes "${APP_NAME}/Contents/Resources/"
-
-          # Info.plist
-          cat > "${APP_NAME}/Contents/Info.plist" <<'PLIST'
+          cat > "${APP}/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
-            <key>CFBundleName</key><string>emg</string>
-            <key>CFBundleExecutable</key><string>emg</string>
-            <key>CFBundleIdentifier</key><string>local.blueprint.emg</string>
+            <key>CFBundleName</key><string>${APP_NAME}</string>
+            <key>CFBundleDisplayName</key><string>${APP_NAME}</string>
+            <key>CFBundleExecutable</key><string>${BIN}</string>
+            <key>CFBundleIdentifier</key><string>local.${BIN}</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>0.3.3</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>NSPrincipalClass</key><string>NSApplication</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>LSApplicationCategoryType</key><string>public.app-category.education</string>
             <key>NSHighResolutionCapable</key><true/>
+            ${ICON_LINE}
           </dict>
           </plist>
           PLIST
 
-          # Ad-hoc подпись
-          codesign -s - --force --deep "${APP_NAME}"
+          codesign -s - --force --deep "${APP}"
+          hdiutil create -volname "${APP_NAME}" -srcfolder "${APP}" -ov -format UDZO "${DMG}"
 
-          # DMG
-          hdiutil create -volname "emg" -srcfolder "${APP_NAME}" -ov -format UDZO "${DMG_NAME}"
-
-          # Артефакт
           mkdir -p artifacts
-          mv "${DMG_NAME}" artifacts/
+          mv "${DMG}" artifacts/
 
       # ---------- Windows: .exe ----------
       - name: Package Windows EXE
@@ -96,39 +128,59 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory artifacts | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/${env:BIN}.exe" artifacts/
-          Copy-Item -Recurse scenes artifacts/
+          Copy-Item "target/${{ matrix.target }}/release/${env:BIN}.exe" "artifacts/${env:APP_NAME}-windows-msvc.exe"
 
-      # ---------- Linux: tar.gz ----------
+      # ---------- Linux: tar.gz + .desktop ----------
       - name: Package Linux
         if: matrix.os == 'ubuntu-22.04'
         run: |
-          mkdir artifacts
-          cp "target/${{ matrix.target }}/release/${BIN}" artifacts/
-          cp -r scenes artifacts/
-          cd artifacts && tar czf "../${BIN}-${{ matrix.target }}.tar.gz" .
+          mkdir -p artifacts pkg/usr/bin pkg/usr/share/applications pkg/usr/share/icons/hicolor/512x512/apps
+          cp "target/${{ matrix.target }}/release/${BIN}" pkg/usr/bin/
+          cp -r scenes pkg/usr/share/${BIN} 2>/dev/null || true
+
+          if [ -f assets/icon.png ]; then
+            cp assets/icon.png "pkg/usr/share/icons/hicolor/512x512/apps/${BIN}.png"
+          fi
+
+          cat > "pkg/usr/share/applications/${BIN}.desktop" <<EOF
+          [Desktop Entry]
+          Type=Application
+          Name=EMG
+          Comment=EGE Math Guide
+          Exec=${BIN}
+          Icon=${BIN}
+          Categories=Education;Math;
+          Terminal=false
+          EOF
+
+          tar czf "artifacts/${APP_NAME}-${{ matrix.target }}.tar.gz" -C pkg .
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.BIN }}-${{ matrix.target }}
           path: artifacts/*
-          if-no-files-found: ignore
+          if-no-files-found: error
 
-  # ---------- Кросс-компиляция Windows GNU (без vcruntime) ----------
   cross-windows-gnu:
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install mingw-w64 and zip
+      - name: Install mingw-w64, zip, imagemagick
         run: |
           sudo apt-get update
-          sudo apt-get install -y mingw-w64 zip
+          sudo apt-get install -y mingw-w64 zip imagemagick
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-gnu
+
+      - name: Prepare Windows icon
+        if: hashFiles('assets/icon.png') != ''
+        run: |
+          convert assets/icon.png -define icon:auto-resize=256,128,64,48,32,16 assets/icon.ico
 
       - name: Linker config
         run: |
@@ -146,19 +198,19 @@ jobs:
 
       - name: Package
         run: |
-          mkdir artifacts
-          cp target/x86_64-pc-windows-gnu/release/${BIN}.exe artifacts/
-          cp -r scenes artifacts/
-          cd artifacts && zip -r "../${BIN}-x86_64-pc-windows-gnu.zip" .
+          mkdir -p pkg
+          cp "target/x86_64-pc-windows-gnu/release/${BIN}.exe" pkg/
+          cp -r scenes pkg/
+          cd pkg && zip -r "../${APP_NAME}-windows-gnu.zip" .
 
       - uses: actions/upload-artifact@v4
         with:
-          name: emg-x86_64-pc-windows-gnu
-          path: emg-x86_64-pc-windows-gnu.zip
+          name: ${{ env.BIN }}-x86_64-pc-windows-gnu
+          path: ${{ env.APP_NAME }}-windows-gnu.zip
+          if-no-files-found: error
 
-  # ---------- Релиз ----------
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && !cancelled()
     needs: [build, cross-windows-gnu]
     runs-on: ubuntu-22.04
     permissions:
@@ -170,8 +222,20 @@ jobs:
           merge-multiple: true
           path: dist
 
+      - name: List artifacts
+        run: ls -lh dist
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
           generate_release_notes: true
+          body: |
+            ## EMG — EGE Math Guide
+
+            - **macOS (Apple Silicon)** — `EMG-aarch64-apple-darwin.dmg`
+            - **Windows** — `EMG-windows-msvc.exe` (нужен VC++ Redistributable) или `EMG-windows-gnu.zip` (самодостаточный)
+            - **Linux** — `EMG-x86_64-unknown-linux-gnu.tar.gz` (распаковать в `/`, содержит `.desktop`)
+
+            macOS: если система пишет «приложение повреждено» —
+            `xattr -dr com.apple.quarantine /Applications/EMG.app`

@@ -3,3 +3,5 @@
 Cargo.lock
 /test
 .cargo/config.toml
+/assets/icon.icns
+/assets/icon.ico

@@ -246,3 +246,11 @@ pub struct Scene {
     #[serde(default)]
     pub proof: Option<String>,
 }
+
+/// Вариант целиком: несколько задач в одном файле.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Bundle {
+    #[serde(default)]
+    pub name: Option<String>,
+    pub scenes: Vec<Scene>,
+}
